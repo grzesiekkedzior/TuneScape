@@ -2,6 +2,7 @@
 #define TRAYICON_H
 
 #include <QIcon>
+#include <QColor>
 #include <QLabel>
 #include <QPushButton>
 #include <QSet>
@@ -28,7 +29,9 @@ class TrayIcon : public QWidget
     Q_OBJECT
 
 public:
-    explicit TrayIcon(Ui::MainWindow *ui, QMainWindow &mainWindow, std::function<bool()> trayAvailable = {});
+    using NotificationSender = std::function<void(const QString &, const QString &, const QIcon &, int)>;
+    explicit TrayIcon(Ui::MainWindow *ui, QMainWindow &mainWindow, std::function<bool()> trayAvailable = {},
+                      NotificationSender notificationSender = {});
     ~TrayIcon() override;
 
     void setRadioList(RadioList *newRadioList);
@@ -43,6 +46,10 @@ public:
 
 signals:
     void quitRequested();
+    void notificationRequested(const QString &title, const QString &message);
+
+protected:
+    void changeEvent(QEvent *event) override;
 
 private slots:
     void iconActivated(QSystemTrayIcon::ActivationReason reason);
@@ -97,6 +104,7 @@ private:
     QLabel *nowPlayingTitle = nullptr;
     QLabel *nowPlayingStatus = nullptr;
     QPushButton *nowPlayingPlayPauseButton = nullptr;
+    QColor m_panelTextColor;
 
     QPointer<PlaybackController> playback;
     QPointer<RadioList> radioList;
@@ -123,6 +131,7 @@ private:
     bool m_shuttingDown = false;
     bool m_hiddenToTray = false;
     std::function<bool()> m_trayAvailable;
+    NotificationSender m_notificationSender;
     QTimer m_trayWatch;
 
     QSet<QString> recentTitles;

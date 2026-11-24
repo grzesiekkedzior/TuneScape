@@ -15,6 +15,8 @@ public:
     QUrl baseUrl() const { return m_base; }
     static QueryData extractData(const QString &raw);
     static bool isValidTrack(const QueryData &data);
+    static QString comparableText(const QString &text);
+    static QPair<QString, QString> titleVersion(const QString &title);
 signals:
     void searchFinished(quint64 token, const QJsonObject &result);
     void lookupFinished(quint64 token, const QJsonObject &result);

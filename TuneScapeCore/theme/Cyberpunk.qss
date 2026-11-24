@@ -17,80 +17,31 @@ QLabel {
     color: #e6fbff;
 }
 
-/* ----- QPushButton ----- */
-
-QPushButton {
-    min-width: 30px;
-    border: 1px solid #ffe600;
-    border-radius: 7px;
-    padding: 5px;
-
+/* Push and tool buttons share colors; Controls.qss supplies geometry. */
+QPushButton, QToolButton {
     background-color: #f2d94e;
     color: #080a0f;
+    border-color: #ffe600;
 }
-
-QPushButton:hover {
+QPushButton:hover:enabled, QToolButton:hover:enabled {
     background-color: #fff36a;
     border-color: #00eaff;
-    color: #000000;
-}
-
-QPushButton:pressed {
-    background-color: #d6b800;
-    border-color: #ff2bd6;
     color: #080a0f;
 }
-
-QPushButton:checked {
+QPushButton:checked:enabled, QToolButton:checked:enabled {
     background-color: #ffe600;
     border-color: #ff2bd6;
     color: #080a0f;
 }
-
-QPushButton:disabled {
-    background-color: #5f5a32;
-    border-color: #77704a;
-    color: #2e2e25;
-}
-
-/* ----- QToolButton ----- */
-
-QToolButton {
-    min-width: 30px;
-    border: 1px solid #ffe600;
-    border-radius: 7px;
-    padding: 5px;
-
-    background-color: #f2d94e;
-    color: #080a0f;
-}
-
-QToolButton:hover {
-    background-color: #fff36a;
-    border-color: #00eaff;
-    color: #000000;
-}
-
-QToolButton:pressed {
+QPushButton:pressed:enabled, QToolButton:pressed:enabled {
     background-color: #d6b800;
     border-color: #ff2bd6;
     color: #080a0f;
 }
-
-QToolButton:checked {
-    background-color: #ffe600;
-    border-color: #ff2bd6;
-    color: #080a0f;
-}
-
-QToolButton:disabled {
+QPushButton:disabled, QToolButton:disabled {
     background-color: #5f5a32;
-    border-color: #77704a;
-    color: #2e2e25;
-}
-
-QToolButton::menu-indicator {
-    image: none;
+    border-color: #ffe600;
+    color: #e0dcbf;
 }
 
 /* ----- QLineEdit ----- */
@@ -319,7 +270,7 @@ QMenu::item:selected {
 }
 
 QMenu::item:disabled {
-    color: #5f6473;
+    color: #9298a7;
 }
 
 QMenu::separator {
@@ -582,3 +533,7 @@ QToolTip {
     color: #e6fbff;
     padding: 4px;
 }
+QRadioButton:disabled, QCheckBox:disabled { color: #9298a7; }
+QRadioButton::indicator:disabled, QCheckBox::indicator:disabled { border-color: #5f6473; background-color: #242a3a; }
+
+QFrame#Frame QPushButton { border-color: #ffe600; }

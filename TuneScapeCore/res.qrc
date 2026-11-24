@@ -62,6 +62,7 @@
         <file>img/TuneScape.ico</file>
         <file>img/trash-can-lined-24.png</file>
         <file>img/cover.png</file>
+        <file>img/checkmark.svg</file>
     </qresource>
     <qresource prefix="/src">
         <file>files/license.txt</file>
@@ -70,5 +71,6 @@
         <file>theme/Light.qss</file>
         <file>files/licenses_qtextbrowser.html</file>
         <file>theme/Cyberpunk.qss</file>
+        <file>theme/Controls.qss</file>
     </qresource>
 </RCC>

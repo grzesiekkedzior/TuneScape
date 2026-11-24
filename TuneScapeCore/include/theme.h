@@ -3,6 +3,7 @@
 
 #include <QApplication>
 #include <QColor>
+#include <QIcon>
 #include <QObject>
 #include <QString>
 
@@ -14,10 +15,15 @@ public:
     enum class Type { System, Dark, Classic, Cyberpunk };
     Q_ENUM(Type)
 
-    explicit Theme(QApplication &application, QObject *parent = nullptr);
+    explicit Theme(QApplication &application, QObject *parent = nullptr,
+                   QString themeDirectory = QStringLiteral(":/src/theme"));
 
     Type currentTheme() const;
     QColor playingRowColor() const;
+    // Preserve the original monochrome glyph, with contrast and scaling supplied at paint time.
+    static QIcon monochromeIcon(const QString &path, const QColor &foreground = {});
+    static QIcon recordingIcon(const QString &path);
+    static QIcon menuIcon(const QString &path);
 
 public slots:
     bool applyTheme(Type theme);
@@ -36,16 +42,17 @@ private:
     static Type themeFromString(const QString &value);
 
     QApplication &m_application;
+    QString m_themeDirectory;
     Type m_currentTheme = Type::System;
 
     static constexpr auto SettingsFile = "application.properties";
     static constexpr auto ThemeProperty = "theme";
 
-    static constexpr auto DarkThemePath = ":/src/theme/Combinear.qss";
-    static constexpr auto SystemThemePath = ":/src/theme/LightTheme.qss";
-    static constexpr auto ClassicThemePath = ":/src/theme/Light.qss";
+    static constexpr auto DarkThemePath = "Combinear.qss";
+    static constexpr auto SystemThemePath = "LightTheme.qss";
+    static constexpr auto ClassicThemePath = "Light.qss";
 
-    static constexpr auto CyberpunkThemePath = ":/src/theme/Cyberpunk.qss";
+    static constexpr auto CyberpunkThemePath = "Cyberpunk.qss";
 };
 
 #endif // THEME_H

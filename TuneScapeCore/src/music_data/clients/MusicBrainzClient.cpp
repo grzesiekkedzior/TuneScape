@@ -4,6 +4,25 @@ using namespace music_data;
 MusicBrainzClient::MusicBrainzClient(QObject *parent, QUrl base, int timeoutMs)
     : QObject(parent), m_base(base), m_requests(1000, timeoutMs, this) {}
 
+QString MusicBrainzClient::comparableText(const QString &text)
+{
+    auto result = text.normalized(QString::NormalizationForm_C).simplified().toCaseFolded();
+    for (const auto c : {0x2010, 0x2011, 0x2012, 0x2013, 0x2014, 0x2212}) result.replace(QChar(c), '-');
+    for (const auto c : {0x2018, 0x2019}) result.replace(QChar(c), '\'');
+    return result;
+}
+
+QPair<QString, QString> MusicBrainzClient::titleVersion(const QString &title)
+{
+    // Only a terminal, explicitly labelled version is separated; never remove arbitrary parentheses.
+    static const QRegularExpression suffix(
+        "\\s+[\\(\\[]([^\\)\\]]*\\b(?:live|remix|mix|edit|acoustic|demo|instrumental|karaoke|remaster(?:ed)?|extended|version)\\b[^\\)\\]]*)[\\)\\]]$",
+        QRegularExpression::CaseInsensitiveOption);
+    const auto match = suffix.match(title);
+    return match.hasMatch() ? qMakePair(title.left(match.capturedStart()).trimmed(), match.captured(1))
+                            : qMakePair(title, QString());
+}
+
 QueryData MusicBrainzClient::extractData(const QString &raw)
 {
     QueryData result;
@@ -43,7 +62,7 @@ void MusicBrainzClient::searchRecording(const QString &query, quint64 token)
         value.replace("\"", "\\\"");
         return '"' + value + '"';
     };
-    QString search = "recording:" + literal(data.title);
+    QString search = "recording:" + literal(titleVersion(data.title).first);
     if (!data.artist.isEmpty())
         search += " AND artist:" + literal(data.artist);
     const auto url = JsonRequestQueue::withQuery(m_base.resolved(QUrl("recording")), {{"query", search}, {"fmt", "json"}, {"limit", "5"}});
@@ -54,7 +73,7 @@ void MusicBrainzClient::searchRecording(const QString &query, quint64 token)
 }
 void MusicBrainzClient::getRecordingByID(const QString &mbid, quint64 token)
 {
-    const auto url = JsonRequestQueue::withQuery(m_base.resolved(QUrl("recording/" + QString::fromLatin1(QUrl::toPercentEncoding(mbid)))), {{"inc", "artists+releases"}, {"fmt", "json"}});
+    const auto url = JsonRequestQueue::withQuery(m_base.resolved(QUrl("recording/" + QString::fromLatin1(QUrl::toPercentEncoding(mbid)))), {{"inc", "artists+releases+release-groups"}, {"fmt", "json"}});
     m_requests.request(url, this, token, [this](auto id, const auto &result) {
         if (!result.error.isEmpty()) emit requestFailed(id, result.error);
         emit lookupFinished(id, result.data);

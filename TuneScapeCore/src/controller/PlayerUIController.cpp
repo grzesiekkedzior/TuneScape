@@ -2,6 +2,7 @@
 #include "include/controller/PlaybackController.h"
 #include <QIcon>
 #include "include/miniplayer.h"
+#include "include/theme.h"
 #include "ui_mainwindow.h"
 
 namespace {
@@ -10,6 +11,17 @@ constexpr auto PlayIconPath = ":/images/img/play30.png";
 constexpr auto PauseIconPath = ":/images/img/pause30.png";
 constexpr auto FavoriteIconPath = ":/images/img/bookmark-file.png";
 constexpr auto EmptyFavoriteIconPath = ":/images/img/bookmark-empty.png";
+
+void setLabelImage(QLabel *label, const QPixmap &pixmap)
+{
+    const auto bounds = label->contentsRect().size() - QSize(2 * label->margin(), 2 * label->margin());
+    auto image = pixmap;
+    const auto logical = pixmap.deviceIndependentSize();
+    if (!pixmap.isNull() && bounds.isValid() && (logical.width() > bounds.width() || logical.height() > bounds.height()))
+        image = pixmap.scaled(bounds * pixmap.devicePixelRatioF(), Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    label->setScaledContents(false);
+    label->setPixmap(image);
+}
 } // namespace
 
 void PlayerUIController::updatePlaybackControls(bool canPause)
@@ -17,7 +29,7 @@ void PlayerUIController::updatePlaybackControls(bool canPause)
     Q_ASSERT(m_ui);
     Q_ASSERT(m_miniPlayer);
 
-    const QIcon icon(canPause ? PauseIconPath : PlayIconPath);
+    const QIcon icon = Theme::monochromeIcon(canPause ? PauseIconPath : PlayIconPath);
     const auto action = canPause ? tr("Pause") : tr("Play");
 
     m_ui->playPause->setIcon(icon);
@@ -28,11 +40,9 @@ void PlayerUIController::updatePlaybackControls(bool canPause)
 
 void PlayerUIController::setDefaultImage()
 {
-    const QPixmap pixmap(RadioIconPath);
-
-    m_ui->infoLabel->setPixmap(pixmap);
-    m_ui->radioIcon->setPixmap(pixmap);
-    m_miniPlayer->getMui()->radioImage->setPixmap(pixmap);
+    const QPixmap image(RadioIconPath);
+    for (auto *label : {m_ui->infoLabel, m_ui->radioIcon, m_miniPlayer->getMui()->radioImage})
+        setLabelImage(label, image);
 }
 
 void PlayerUIController::setStationImage(const QPixmap &pixmap)
@@ -40,9 +50,8 @@ void PlayerUIController::setStationImage(const QPixmap &pixmap)
     Q_ASSERT(m_ui);
     Q_ASSERT(m_miniPlayer);
 
-    m_ui->infoLabel->setPixmap(pixmap);
-    m_ui->radioIcon->setPixmap(pixmap);
-    m_miniPlayer->getMui()->radioImage->setPixmap(pixmap);
+    for (auto *label : {m_ui->infoLabel, m_ui->radioIcon, m_miniPlayer->getMui()->radioImage})
+        setLabelImage(label, pixmap);
 
     m_ui->infoLabel->show();
 }
@@ -71,7 +80,7 @@ void PlayerUIController::setFavorite(bool isFavorite)
 {
     Q_ASSERT(m_ui);
 
-    const QIcon icon(isFavorite ? FavoriteIconPath : EmptyFavoriteIconPath);
+    const QIcon icon = Theme::monochromeIcon(isFavorite ? FavoriteIconPath : EmptyFavoriteIconPath);
     m_ui->favorite->setIcon(icon);
 }
 
@@ -79,7 +88,7 @@ void PlayerUIController::setVolumeIcon(int volume)
 {
     Q_ASSERT(m_ui);
 
-    const QIcon icon(volume == 0 ? ":/images/img/audiostop.png" : ":/images/img/audioplay.png");
+    const QIcon icon = Theme::monochromeIcon(volume == 0 ? ":/images/img/audiostop.png" : ":/images/img/audioplay.png");
 
     m_ui->volume->setIcon(icon);
 }

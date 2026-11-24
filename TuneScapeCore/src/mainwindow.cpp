@@ -27,6 +27,15 @@ MainWindow::MainWindow(Theme &theme, QWidget *parent, RadioBrowserApi *catalog, 
     QAction *cyberpunkAction = themeMenu->addAction(tr("Cyberpunk"));
 
     ui->themeButton->setMenu(themeMenu);
+    ui->themeButton->setPopupMode(QToolButton::MenuButtonPopup);
+    connect(ui->themeButton, &QToolButton::clicked, ui->themeButton, &QToolButton::showMenu);
+    // Give toolbar controls their preferred width when space permits, retaining compact minima.
+    for (int i = 0; i < ui->horizontalBarLayout->count(); ++i) {
+        auto *button = qobject_cast<QAbstractButton *>(ui->horizontalBarLayout->itemAt(i)->widget());
+        if (!button) continue;
+        button->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+        ui->horizontalBarLayout->setStretch(i, 1);
+    }
 
     connect(systemAction, &QAction::triggered, this, [this]() {
         m_theme.applyTheme(Theme::Type::System);
@@ -95,13 +104,18 @@ void MainWindow::closeEvent(QCloseEvent *event)
 
 void MainWindow::set_icon_btn()
 {
-    ui->stop->setIcon(QIcon(":/images/img/stop30.png"));
-    ui->previous->setIcon(QIcon(":/images/img/prev30.png"));
-    ui->playPause->setIcon(QIcon(":/images/img/play30.png"));
-    ui->next->setIcon(QIcon(":/images/img/next30.png"));
-    ui->volume->setIcon(QIcon(":/images/img/audioplay.png"));
-    ui->favorite->setIcon(QIcon(":/images/img/bookmark-empty.png"));
-    ui->record->setIcon(QIcon(":/images/img/red-save-32.png"));
+    ui->stop->setIcon(Theme::monochromeIcon(":/images/img/stop30.png"));
+    ui->previous->setIcon(Theme::monochromeIcon(":/images/img/prev30.png"));
+    ui->playPause->setIcon(Theme::monochromeIcon(":/images/img/play30.png"));
+    ui->next->setIcon(Theme::monochromeIcon(":/images/img/next30.png"));
+    ui->volume->setIcon(Theme::monochromeIcon(":/images/img/audioplay.png"));
+    ui->infoApp->setIcon(Theme::monochromeIcon(":/images/img/iconmonstr-info-48.png"));
+    ui->menuButton->setIcon(Theme::monochromeIcon(":/images/img/imp_exp-8-64.png"));
+    ui->themeButton->setIcon(Theme::monochromeIcon(":/images/img/dark240.png"));
+    ui->minplr->setIcon(Theme::monochromeIcon(":/images/img/minimize30.png"));
+    ui->tryIcon->setIcon(Theme::monochromeIcon(":/images/img/tray64.png"));
+    ui->favorite->setIcon(Theme::monochromeIcon(":/images/img/bookmark-empty.png"));
+    ui->record->setIcon(Theme::recordingIcon(":/images/img/red-save-32.png"));
 }
 
 void MainWindow::start(RadioBrowserApi *catalog, PlaybackController *playback)

@@ -1,4 +1,5 @@
 #include "include/Menu.h"
+#include "include/theme.h"
 
 #include <QFileDialog>
 #include <QMenu>
@@ -12,14 +13,14 @@ Menu::Menu(Ui::MainWindow *ui, RadioList *radioList, FavoriteManager *favoriteMa
 {
     mainMenu = new QMenu("Menu");
     importPls = new QAction("import pls");
-    importPls->setIcon(QIcon(":/images/img/download-20-32.png"));
+    importPls->setIcon(Theme::menuIcon(":/images/img/download-20-32.png"));
     exportPls = new QMenu("export pls");
-    exportPls->setIcon(QIcon(":/images/img/upload-20-32.png"));
+    exportPls->setIcon(Theme::menuIcon(":/images/img/upload-20-32.png"));
 
     exportRadioBrowser = new QAction("Radio-Browser");
     exportRadioBrowserM3U = new QAction("Radio_Browser-M3U");
-    exportRadioBrowser->setIcon(QIcon(":/images/img/playlist-27-32.png"));
-    exportRadioBrowserM3U->setIcon(QIcon(":/images/img/playlist-27-32.png"));
+    exportRadioBrowser->setIcon(Theme::menuIcon(":/images/img/playlist-27-32.png"));
+    exportRadioBrowserM3U->setIcon(Theme::menuIcon(":/images/img/playlist-27-32.png"));
 
     mainMenu->addAction(importPls);
     mainMenu->addMenu(exportPls);

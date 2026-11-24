@@ -79,75 +79,31 @@ QToolBar::separator {
     width: 1px;
 }
 
-/*-----QToolButton-----*/
-QToolButton {
-    background-color: qlineargradient(spread:pad, x1:0, y1:0, x2:0, y2:1, stop:0 #FFFFFF, stop:1 #E8E8E8);
+/* Push and tool buttons share colors; Controls.qss supplies geometry. */
+QPushButton, QToolButton {
+    background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #ffffff, stop:1 #e8e8e8);
     color: #000000;
-    min-width: 30px;
-    border: 1px solid #999999;
-    border-radius: 7px;
-    padding: 5px;
-}
-
-QToolButton::menu-indicator {
-    color: #000000;
-}
-
-QToolButton:hover {
-    background-color: rgba(80, 120, 200, 20%);
-    border: 1px solid #5078C8;
-    color: #000000;
-}
-
-QToolButton:pressed {
-    background-color: qlineargradient(spread:pad, x1:0, y1:0, x2:0, y2:1, stop:0 #D0D0D0, stop:1 #C0C0C0);
-    border: 1px solid #5078C8;
-}
-
-QToolButton::menu-indicator {
-    image: none;
-}
-
-QToolButton:checked {
-    background-color: qlineargradient(spread:pad, x1:0, y1:0, x2:0, y2:1, stop:0 #D0D0D0, stop:1 #C0C0C0);
-    border: 1px solid #777777;
-}
-
-/*-----QPushButton-----*/
-QPushButton {
-    background-color: qlineargradient(spread:pad, x1:0, y1:0, x2:0, y2:1, stop:0 #FFFFFF, stop:1 #E8E8E8);
-    color: #000000;
-    min-width: 30px;
-    border: 1px solid #999999;
-    border-radius: 7px;
-    padding: 5px;
-}
-
-QPushButton::flat {
-    background-color: transparent;
-    border: none;
-    color: #000000;
-}
-
-QPushButton::disabled {
-    background-color: #F5F5F5;
-    color: #AAAAAA;
     border-color: #999999;
 }
-
-QPushButton:hover {
-    background-color: rgba(80, 120, 200, 20%);
-    border: 1px solid #5078C8;
+QPushButton:hover:enabled, QToolButton:hover:enabled {
+    background-color: #dce2ef;
+    border-color: #5078c8;
+    color: #000000;
 }
-
-QPushButton:pressed {
-    background-color: qlineargradient(spread:pad, x1:0, y1:0, x2:0, y2:1, stop:0 #D0D0D0, stop:1 #C0C0C0);
-    border: 1px solid #5078C8;
+QPushButton:checked:enabled, QToolButton:checked:enabled {
+    background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #d0d0d0, stop:1 #c0c0c0);
+    border-color: #777777;
+    color: #000000;
 }
-
-QPushButton:checked {
-    background-color: qlineargradient(spread:pad, x1:0, y1:0, x2:0, y2:1, stop:0 #D0D0D0, stop:1 #C0C0C0);
-    border: 1px solid #777777;
+QPushButton:pressed:enabled, QToolButton:pressed:enabled {
+    background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #d0d0d0, stop:1 #c0c0c0);
+    border-color: #777777;
+    color: #000000;
+}
+QPushButton:disabled, QToolButton:disabled {
+    background-color: #f5f5f5;
+    border-color: #999999;
+    color: #707070;
 }
 
 /*-----QLineEdit-----*/
@@ -348,21 +304,21 @@ QHeaderView::section:checked {
     color: #000000;
 }
 
-QHeaderView::section::vertical::first,
-QHeaderView::section::vertical::only-one {
+QHeaderView::section:vertical:first,
+QHeaderView::section:vertical:only-one {
     border-top: 1px solid #AAAAAA;
 }
 
-QHeaderView::section::vertical {
+QHeaderView::section:vertical {
     border-top: 1px solid #AAAAAA;
 }
 
-QHeaderView::section::horizontal::first,
-QHeaderView::section::horizontal::only-one {
+QHeaderView::section:horizontal:first,
+QHeaderView::section:horizontal:only-one {
     border-left: 1px solid #AAAAAA;
 }
 
-QHeaderView::section::horizontal {
+QHeaderView::section:horizontal {
     border-left: 1px solid #AAAAAA;
 }
 
@@ -469,7 +425,7 @@ QCheckBox::indicator {
 }
 
 QCheckBox::indicator:checked {
-    image: url("./ressources/check.png");
+    image: url(:/images/img/checkmark.svg);
     background-color: #5078C8;
     border: 1px solid #5078C8;
 }
@@ -493,13 +449,13 @@ QRadioButton {
     background-color: transparent;
 }
 
-QRadioButton::indicator::unchecked:hover {
+QRadioButton::indicator:unchecked:hover {
     background-color: #CCCCCC;
     border: 2px solid #5078C8;
     border-radius: 6px;
 }
 
-QRadioButton::indicator::checked {
+QRadioButton::indicator:checked {
     border: 2px solid #5078C8;
     border-radius: 6px;
     background-color: rgba(80, 120, 200, 20%);
@@ -664,3 +620,16 @@ QTableView {
 
 QTableView { border: none; }
 QTableView::item { border: none; }
+
+/* Complete radio/disabled states; shared indicator dimensions stay unchanged. */
+QRadioButton::indicator {
+    width: 9px;
+    height: 9px;
+    border: 2px solid #aaaaaa;
+    border-radius: 6px;
+    background-color: #ffffff;
+}
+QRadioButton:disabled, QCheckBox:disabled { color: #707070; }
+QRadioButton::indicator:disabled { border-color: #707070; background-color: #ffffff; }
+
+QFrame#Frame QPushButton { border-color: #5078c8; }

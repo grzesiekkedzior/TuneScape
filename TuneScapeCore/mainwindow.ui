@@ -769,38 +769,29 @@ selection-color: rgb(4, 4, 4);</string>
                    <layout class="QVBoxLayout" name="verticalLayout_12">
                     <item>
                      <widget class="QSplitter" name="splitter_2">
+                      <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Maximum"><horstretch>0</horstretch><verstretch>0</verstretch></sizepolicy></property>
                       <property name="orientation">
                        <enum>Qt::Orientation::Horizontal</enum>
                       </property>
                       <widget class="QLabel" name="cover">
+                       <property name="minimumSize">
+                        <size><width>160</width><height>160</height></size>
+                       </property>
                        <property name="maximumSize">
                         <size>
-                         <width>240</width>
-                         <height>240</height>
+                         <width>224</width>
+                         <height>224</height>
                         </size>
                        </property>
                        <property name="text">
                         <string/>
                        </property>
                        <property name="scaledContents">
-                        <bool>true</bool>
+                        <bool>false</bool>
                        </property>
                       </widget>
                       <widget class="QWidget" name="metaContainer" native="true">
                        <layout class="QVBoxLayout" name="verticalLayout_10">
-                        <item>
-                         <spacer name="verticalSpacer">
-                          <property name="orientation">
-                           <enum>Qt::Orientation::Vertical</enum>
-                          </property>
-                          <property name="sizeHint" stdset="0">
-                           <size>
-                            <width>20</width>
-                            <height>40</height>
-                           </size>
-                          </property>
-                         </spacer>
-                        </item>
                         <item>
                          <widget class="QLabel" name="title">
                           <property name="font">
@@ -948,64 +939,37 @@ li.checked::marker { content: &quot;\2612&quot;; }
     </item>
     <item>
      <layout class="QHBoxLayout" name="horizontalBarLayout">
-      <item alignment="Qt::AlignmentFlag::AlignHCenter|Qt::AlignmentFlag::AlignVCenter">
+      <property name="spacing"><number>6</number></property>
+      <item alignment="Qt::AlignmentFlag::AlignVCenter">
        <widget class="QPushButton" name="stop">
-        <property name="minimumSize">
-         <size>
-          <width>0</width>
-          <height>30</height>
-         </size>
-        </property>
-        <property name="maximumSize">
-         <size>
-          <width>30</width>
-          <height>30</height>
-         </size>
-        </property>
+        <property name="minimumSize"><size><width>36</width><height>42</height></size></property>
+        <property name="maximumSize"><size><width>46</width><height>42</height></size></property>
         <property name="styleSheet">
          <string notr="true"/>
         </property>
         <property name="text">
          <string/>
         </property>
+               <property name="iconSize"><size><width>22</width><height>22</height></size></property>
        </widget>
       </item>
-      <item alignment="Qt::AlignmentFlag::AlignHCenter|Qt::AlignmentFlag::AlignVCenter">
+      <item alignment="Qt::AlignmentFlag::AlignVCenter">
        <widget class="QPushButton" name="previous">
-        <property name="minimumSize">
-         <size>
-          <width>0</width>
-          <height>30</height>
-         </size>
-        </property>
-        <property name="maximumSize">
-         <size>
-          <width>30</width>
-          <height>30</height>
-         </size>
-        </property>
+        <property name="minimumSize"><size><width>36</width><height>42</height></size></property>
+        <property name="maximumSize"><size><width>46</width><height>42</height></size></property>
         <property name="styleSheet">
          <string notr="true"/>
         </property>
         <property name="text">
          <string/>
         </property>
+               <property name="iconSize"><size><width>22</width><height>22</height></size></property>
        </widget>
       </item>
-      <item alignment="Qt::AlignmentFlag::AlignHCenter|Qt::AlignmentFlag::AlignVCenter">
+      <item alignment="Qt::AlignmentFlag::AlignVCenter">
        <widget class="QPushButton" name="playPause">
-        <property name="minimumSize">
-         <size>
-          <width>0</width>
-          <height>40</height>
-         </size>
-        </property>
-        <property name="maximumSize">
-         <size>
-          <width>40</width>
-          <height>33</height>
-         </size>
-        </property>
+        <property name="minimumSize"><size><width>44</width><height>46</height></size></property>
+        <property name="maximumSize"><size><width>52</width><height>46</height></size></property>
         <property name="styleSheet">
          <string notr="true"/>
         </property>
@@ -1014,8 +978,8 @@ li.checked::marker { content: &quot;\2612&quot;; }
         </property>
         <property name="iconSize">
          <size>
-          <width>20</width>
-          <height>20</height>
+          <width>24</width>
+          <height>24</height>
          </size>
         </property>
         <property name="shortcut">
@@ -1023,74 +987,49 @@ li.checked::marker { content: &quot;\2612&quot;; }
         </property>
        </widget>
       </item>
-      <item>
+      <item alignment="Qt::AlignmentFlag::AlignVCenter">
        <widget class="QPushButton" name="favorite">
-        <property name="minimumSize">
-         <size>
-          <width>0</width>
-          <height>30</height>
-         </size>
-        </property>
-        <property name="maximumSize">
-         <size>
-          <width>30</width>
-          <height>30</height>
-         </size>
-        </property>
+        <property name="minimumSize"><size><width>36</width><height>42</height></size></property>
+        <property name="maximumSize"><size><width>46</width><height>42</height></size></property>
         <property name="styleSheet">
          <string notr="true"/>
         </property>
         <property name="text">
          <string/>
         </property>
+               <property name="iconSize"><size><width>22</width><height>22</height></size></property>
        </widget>
       </item>
-      <item>
+      <item alignment="Qt::AlignmentFlag::AlignVCenter">
        <widget class="QPushButton" name="record">
-        <property name="minimumSize">
-         <size>
-          <width>0</width>
-          <height>30</height>
-         </size>
-        </property>
-        <property name="maximumSize">
-         <size>
-          <width>30</width>
-          <height>30</height>
-         </size>
-        </property>
+        <property name="minimumSize"><size><width>36</width><height>42</height></size></property>
+        <property name="maximumSize"><size><width>46</width><height>42</height></size></property>
         <property name="styleSheet">
          <string notr="true"/>
         </property>
         <property name="text">
          <string/>
         </property>
+               <property name="iconSize"><size><width>22</width><height>22</height></size></property>
        </widget>
       </item>
-      <item alignment="Qt::AlignmentFlag::AlignHCenter|Qt::AlignmentFlag::AlignVCenter">
+      <item alignment="Qt::AlignmentFlag::AlignVCenter">
        <widget class="QPushButton" name="next">
-        <property name="minimumSize">
-         <size>
-          <width>0</width>
-          <height>30</height>
-         </size>
-        </property>
-        <property name="maximumSize">
-         <size>
-          <width>30</width>
-          <height>30</height>
-         </size>
-        </property>
+        <property name="minimumSize"><size><width>36</width><height>42</height></size></property>
+        <property name="maximumSize"><size><width>46</width><height>42</height></size></property>
         <property name="styleSheet">
          <string notr="true"/>
         </property>
         <property name="text">
          <string/>
         </property>
+               <property name="iconSize"><size><width>22</width><height>22</height></size></property>
        </widget>
       </item>
       <item>
        <widget class="QLabel" name="recordLabel">
+        <property name="maximumSize"><size><width>128</width><height>16777215</height></size></property>
+        <property name="wordWrap"><bool>true</bool></property>
         <property name="styleSheet">
          <string notr="true">color: rgb(255, 0, 0);
 font: 700 9pt &quot;Segoe UI&quot;;</string>
@@ -1101,71 +1040,36 @@ font: 700 9pt &quot;Segoe UI&quot;;</string>
        </widget>
       </item>
       <item>
-       <spacer name="horizontalSpacer">
-        <property name="orientation">
-         <enum>Qt::Orientation::Horizontal</enum>
-        </property>
-        <property name="sizeType">
-         <enum>QSizePolicy::Policy::Expanding</enum>
-        </property>
-        <property name="sizeHint" stdset="0">
-         <size>
-          <width>40</width>
-          <height>20</height>
-         </size>
-        </property>
-       </spacer>
-      </item>
-      <item>
        <widget class="QLineEdit" name="serachInput">
         <property name="minimumSize">
          <size>
-          <width>150</width>
+          <width>80</width>
           <height>0</height>
          </size>
         </property>
         <property name="styleSheet">
-         <string notr="true">border: noborder;</string>
+         <string notr="true">border: none;</string>
         </property>
         <property name="placeholderText">
          <string>Search Radio-Browser stations</string>
         </property>
        </widget>
       </item>
-      <item alignment="Qt::AlignmentFlag::AlignHCenter|Qt::AlignmentFlag::AlignVCenter">
+      <item alignment="Qt::AlignmentFlag::AlignVCenter">
        <widget class="QPushButton" name="volume">
-        <property name="minimumSize">
-         <size>
-          <width>42</width>
-          <height>30</height>
-         </size>
-        </property>
-        <property name="maximumSize">
-         <size>
-          <width>30</width>
-          <height>30</height>
-         </size>
-        </property>
-        <property name="styleSheet">
-         <string notr="true">QPushButton {
-    min-width: 30px;
-    border-style: solid;
-    border-width: 1px;
-    border-radius: 7px;
-    padding: 5px;
-}
-</string>
-        </property>
+        <property name="minimumSize"><size><width>36</width><height>42</height></size></property>
+        <property name="maximumSize"><size><width>46</width><height>42</height></size></property>
         <property name="text">
          <string/>
         </property>
+               <property name="iconSize"><size><width>22</width><height>22</height></size></property>
        </widget>
       </item>
-      <item alignment="Qt::AlignmentFlag::AlignHCenter|Qt::AlignmentFlag::AlignVCenter">
+      <item alignment="Qt::AlignmentFlag::AlignVCenter">
        <widget class="QSlider" name="horizontalVolumeSlider">
         <property name="minimumSize">
          <size>
-          <width>100</width>
+          <width>64</width>
           <height>0</height>
          </size>
         </property>
@@ -1183,25 +1087,15 @@ font: 700 9pt &quot;Segoe UI&quot;;</string>
         </property>
        </widget>
       </item>
-      <item>
+      <item alignment="Qt::AlignmentFlag::AlignVCenter">
        <widget class="QPushButton" name="infoApp">
+        <property name="minimumSize"><size><width>36</width><height>42</height></size></property>
+        <property name="maximumSize"><size><width>46</width><height>42</height></size></property>
         <property name="sizePolicy">
          <sizepolicy hsizetype="Minimum" vsizetype="Fixed">
           <horstretch>0</horstretch>
           <verstretch>0</verstretch>
          </sizepolicy>
-        </property>
-        <property name="minimumSize">
-         <size>
-          <width>0</width>
-          <height>30</height>
-         </size>
-        </property>
-        <property name="maximumSize">
-         <size>
-          <width>30</width>
-          <height>30</height>
-         </size>
         </property>
         <property name="styleSheet">
          <string notr="true"/>
@@ -1213,22 +1107,13 @@ font: 700 9pt &quot;Segoe UI&quot;;</string>
          <iconset resource="res.qrc">
           <normaloff>:/images/img/iconmonstr-info-48.png</normaloff>:/images/img/iconmonstr-info-48.png</iconset>
         </property>
+               <property name="iconSize"><size><width>22</width><height>22</height></size></property>
        </widget>
       </item>
-      <item>
+      <item alignment="Qt::AlignmentFlag::AlignVCenter">
        <widget class="QToolButton" name="menuButton">
-        <property name="minimumSize">
-         <size>
-          <width>0</width>
-          <height>30</height>
-         </size>
-        </property>
-        <property name="maximumSize">
-         <size>
-          <width>30</width>
-          <height>30</height>
-         </size>
-        </property>
+        <property name="minimumSize"><size><width>36</width><height>42</height></size></property>
+        <property name="maximumSize"><size><width>46</width><height>42</height></size></property>
         <property name="layoutDirection">
          <enum>Qt::LayoutDirection::LeftToRight</enum>
         </property>
@@ -1245,22 +1130,13 @@ font: 700 9pt &quot;Segoe UI&quot;;</string>
          <iconset resource="res.qrc">
           <normaloff>:/images/img/imp_exp-8-64.png</normaloff>:/images/img/imp_exp-8-64.png</iconset>
         </property>
+               <property name="iconSize"><size><width>22</width><height>22</height></size></property>
        </widget>
       </item>
-      <item>
-       <widget class="QPushButton" name="themeButton">
-        <property name="minimumSize">
-         <size>
-          <width>0</width>
-          <height>30</height>
-         </size>
-        </property>
-        <property name="maximumSize">
-         <size>
-          <width>30</width>
-          <height>30</height>
-         </size>
-        </property>
+      <item alignment="Qt::AlignmentFlag::AlignVCenter">
+       <widget class="QToolButton" name="themeButton">
+        <property name="minimumSize"><size><width>36</width><height>42</height></size></property>
+        <property name="maximumSize"><size><width>46</width><height>42</height></size></property>
         <property name="styleSheet">
          <string notr="true"/>
         </property>
@@ -1271,16 +1147,13 @@ font: 700 9pt &quot;Segoe UI&quot;;</string>
          <iconset resource="res.qrc">
           <normaloff>:/images/img/dark240.png</normaloff>:/images/img/dark240.png</iconset>
         </property>
+               <property name="iconSize"><size><width>22</width><height>22</height></size></property>
        </widget>
       </item>
-      <item>
+      <item alignment="Qt::AlignmentFlag::AlignVCenter">
        <widget class="QPushButton" name="minplr">
-        <property name="maximumSize">
-         <size>
-          <width>30</width>
-          <height>30</height>
-         </size>
-        </property>
+        <property name="minimumSize"><size><width>36</width><height>42</height></size></property>
+        <property name="maximumSize"><size><width>46</width><height>42</height></size></property>
         <property name="toolTip">
          <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;miniplayer&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
         </property>
@@ -1291,22 +1164,13 @@ font: 700 9pt &quot;Segoe UI&quot;;</string>
          <iconset resource="res.qrc">
           <normaloff>:/images/img/minimize30.png</normaloff>:/images/img/minimize30.png</iconset>
         </property>
+               <property name="iconSize"><size><width>22</width><height>22</height></size></property>
        </widget>
       </item>
-      <item>
+      <item alignment="Qt::AlignmentFlag::AlignVCenter">
        <widget class="QPushButton" name="tryIcon">
-        <property name="minimumSize">
-         <size>
-          <width>0</width>
-          <height>30</height>
-         </size>
-        </property>
-        <property name="maximumSize">
-         <size>
-          <width>30</width>
-          <height>30</height>
-         </size>
-        </property>
+        <property name="minimumSize"><size><width>36</width><height>42</height></size></property>
+        <property name="maximumSize"><size><width>46</width><height>42</height></size></property>
         <property name="toolTip">
          <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;system tray icon&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
         </property>
@@ -1320,6 +1184,7 @@ font: 700 9pt &quot;Segoe UI&quot;;</string>
          <iconset resource="res.qrc">
           <normaloff>:/images/img/tray64.png</normaloff>:/images/img/tray64.png</iconset>
         </property>
+               <property name="iconSize"><size><width>22</width><height>22</height></size></property>
        </widget>
       </item>
      </layout>

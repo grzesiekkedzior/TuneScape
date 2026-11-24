@@ -1,47 +1,41 @@
-QPushButton {
-    min-width: 30px;
-    border-style: solid;
-    border-width: 1px;
-    border-radius: 7px;
-    border-color: lightgray;
-    padding: 5px;
-    background-color: #FFFFFF;
+/* Push and tool buttons share colors; Controls.qss supplies geometry. */
+QPushButton, QToolButton {
+    background-color: palette(button);
+    color: palette(button-text);
+    border-color: palette(mid);
 }
-
-QPushButton:hover {
-    background-color: rgba(0, 0, 0, 3%);
+QPushButton:hover:enabled, QToolButton:hover:enabled {
+    background-color: palette(midlight);
+    border-color: palette(highlight);
+    color: palette(button-text);
 }
-
-QPushButton:pressed {
-    background-color: lightgray;
-    border-color: #A9A9A9;
+QPushButton:checked:enabled, QToolButton:checked:enabled {
+    background-color: palette(midlight);
+    border-color: palette(highlight);
+    color: palette(button-text);
 }
-
-QToolButton {
-    min-width: 30px;
-    border-style: solid;
-    border-width: 1px;
-    border-radius: 7px;
-    border-color: lightgray;
-    padding: 5px;
+QPushButton:pressed:enabled, QToolButton:pressed:enabled {
+    background-color: palette(button);
+    border-color: palette(highlight);
+    color: palette(button-text);
 }
-
-QToolButton:hover {
-    background-color: rgba(0, 0, 0, 3%);
+QPushButton:disabled, QToolButton:disabled {
+    background-color: palette(window);
+    border-color: palette(mid);
+    color: palette(mid);
 }
-
-QToolButton::menu-indicator{
-    image: none;
-}
-
 
 QLineEdit {
     min-height: 25px;
     border-radius: 15px;
-    border: 1px solid lightgray;
+    border: 1px solid palette(mid);
     padding: 5px 10px;
-    background-color: white;
+    background-color: palette(base);
+    color: palette(text);
+    selection-background-color: palette(highlight);
+    selection-color: palette(highlighted-text);
 }
-
 QTableView { border: none; }
 QTableView::item { border: none; }
+
+QFrame#Frame QPushButton { border-color: palette(highlight); }

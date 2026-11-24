@@ -23,13 +23,6 @@
    <iconset resource="res.qrc">
     <normaloff>:/images/img/icecast.png</normaloff>:/images/img/icecast.png</iconset>
   </property>
-  <property name="styleSheet">
-   <string notr="true">QFrame {
-    background-color: #ffffff;
-}
-
-</string>
-  </property>
   <layout class="QVBoxLayout" name="verticalLayout_2">
    <item>
     <layout class="QVBoxLayout" name="verticalLayout">
@@ -127,9 +120,6 @@
            <height>60</height>
           </size>
          </property>
-         <property name="styleSheet">
-          <string notr="true">background: rgb(170, 254, 255);</string>
-         </property>
         </widget>
        </item>
        <item>
@@ -145,16 +135,6 @@
            <width>60</width>
            <height>60</height>
           </size>
-         </property>
-         <property name="styleSheet">
-          <string notr="true">QPushButton {
-    border-radius: 30px;
-    border: 2px solid #000;
-    border-color: rgb(170, 254, 255);
-    width: 60px;
-    height: 60px;
-}
-</string>
          </property>
          <property name="text">
           <string/>
@@ -184,16 +164,6 @@
            <width>40</width>
            <height>40</height>
           </size>
-         </property>
-         <property name="styleSheet">
-          <string notr="true">QPushButton {
-    border-radius: 20px;
-    border: 2px solid #000; 
-    border-color: rgb(170, 254, 255);
-    width: 40px;
-    height: 40px;
-}
-</string>
          </property>
          <property name="text">
           <string/>

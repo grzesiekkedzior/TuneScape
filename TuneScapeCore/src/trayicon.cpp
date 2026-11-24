@@ -1,5 +1,6 @@
 #include "include/trayicon.h"
 #include "include/WindowPresentation.h"
+#include "include/theme.h"
 
 #include <QApplication>
 #include <QColor>
@@ -11,6 +12,7 @@
 #include <QScreen>
 #include <QVBoxLayout>
 #include <QStatusBar>
+#include <QEvent>
 
 #include <algorithm>
 #include <utility>
@@ -26,11 +28,13 @@ constexpr auto PauseIconPath = ":/images/img/pause30.png";
 
 } // namespace
 
-TrayIcon::TrayIcon(Ui::MainWindow *ui, QMainWindow &mainWindow, std::function<bool()> trayAvailable)
+TrayIcon::TrayIcon(Ui::MainWindow *ui, QMainWindow &mainWindow, std::function<bool()> trayAvailable,
+                   NotificationSender notificationSender)
     : stationImage(ui->infoLabel)
     , metadataText(ui->infoData)
     , mainWindow(&mainWindow)
     , m_trayAvailable(std::move(trayAvailable))
+    , m_notificationSender(std::move(notificationSender))
 {
     if (!m_trayAvailable)
         m_trayAvailable = &QSystemTrayIcon::isSystemTrayAvailable;
@@ -47,6 +51,9 @@ TrayIcon::TrayIcon(Ui::MainWindow *ui, QMainWindow &mainWindow, std::function<bo
     appConfig->setParent(this);
 
     systemTrayIcon = new QSystemTrayIcon(QIcon(RadioIcon), this);
+    if (!m_notificationSender) m_notificationSender = [this](const auto &title, const auto &message, const auto &icon, int timeout) {
+        systemTrayIcon->showMessage(title, message, icon, timeout);
+    };
 
     trayMenu = new QMenu(this);
 
@@ -94,11 +101,11 @@ TrayIcon::TrayIcon(Ui::MainWindow *ui, QMainWindow &mainWindow, std::function<bo
     setClearTimer();
     createNowPlayingPanel();
 
-    playPauseAction = trayMenu->addAction(QIcon(":/images/img/play32.png"), tr("Play"));
+    playPauseAction = trayMenu->addAction(Theme::menuIcon(PlayIconPath), tr("Play"));
     restoreAction = trayMenu->addAction(tr("Show TuneScape"));
     restoreAction->setObjectName(QStringLiteral("restoreMainWindowAction"));
 
-    exitAction = trayMenu->addAction(QIcon(":/images/img/exit64.png"), tr("Exit"));
+    exitAction = trayMenu->addAction(Theme::menuIcon(":/images/img/exit64.png"), tr("Exit"));
     exitAction->setObjectName(QStringLiteral("exitApplicationAction"));
 
     trayMenu->addMenu(top);
@@ -109,7 +116,7 @@ TrayIcon::TrayIcon(Ui::MainWindow *ui, QMainWindow &mainWindow, std::function<bo
                                                ? NOTIFICATIONS.YES
                                                : NOTIFICATIONS.NO;
 
-    turnOnOffNotification = trayMenu->addAction(QIcon(":/images/img/notification-64.png"),
+    turnOnOffNotification = trayMenu->addAction(Theme::menuIcon(":/images/img/notification-64.png"),
                                                 notificationActionText);
 
     keepNowPlayingVisibleAction = trayMenu->addAction(tr("Keep now playing visible"));
@@ -332,6 +339,8 @@ void TrayIcon::updateNowPlayingPanelStyle()
                                         text.name(QColor::HexArgb));
 
     nowPlayingFrame->setStyleSheet(panelStyle);
+    m_panelTextColor = text;
+    updateNowPlayingButton();
 }
 
 void TrayIcon::positionPinnedNowPlayingPanel()
@@ -497,10 +506,10 @@ void TrayIcon::updateNowPlayingButton()
         return;
 
     if (playback && playback->canPause()) {
-        nowPlayingPlayPauseButton->setIcon(QIcon(PauseIconPath));
+        nowPlayingPlayPauseButton->setIcon(Theme::monochromeIcon(PauseIconPath, m_panelTextColor));
         nowPlayingPlayPauseButton->setToolTip(tr("Pause"));
     } else {
-        nowPlayingPlayPauseButton->setIcon(QIcon(PlayIconPath));
+        nowPlayingPlayPauseButton->setIcon(Theme::monochromeIcon(PlayIconPath, m_panelTextColor));
         nowPlayingPlayPauseButton->setToolTip(tr("Play"));
     }
 
@@ -656,20 +665,23 @@ void TrayIcon::handleTitleFromRadioList(const QString &data)
     if (m_shuttingDown || !mainWindow)
         return;
     updateNowPlayingPanel();
-    if (data.isEmpty())
+    if (data.isEmpty() || !playback || !playback->hasActiveSession())
         return;
 
     if (!isNotificationEnabled || recentTitles.contains(data))
         return;
 
-    if (!mainWindow->isVisible()) {
-        systemTrayIcon->showMessage(tr("Currently playing"),
-                                    data,
-                                    QIcon(PlayingIconPath),
-                                    TrayTimeMessage);
-    }
-
     recentTitles.insert(data);
+    // Preserve the existing policy: notifications only while MainWindow is hidden, not merely minimized.
+    if (!mainWindow->isVisible() && m_trayAvailable()) {
+        // Qt ignores showMessage while the icon itself is hidden (e.g. MiniPlayer opened first).
+        if (!systemTrayIcon->isVisible()) systemTrayIcon->show();
+        const auto sender = m_notificationSender;
+        const QPointer<TrayIcon> alive(this);
+        const auto title = tr("Currently playing");
+        emit notificationRequested(title, data);
+        if (alive) sender(title, data, QIcon(PlayingIconPath), TrayTimeMessage);
+    }
 }
 
 void TrayIcon::clearRecentTitles()
@@ -702,6 +714,7 @@ void TrayIcon::setRadioList(RadioList *list)
         disconnect(radioList, nullptr, this, nullptr);
     if (playback)
         disconnect(playback, nullptr, this, nullptr);
+    recentTitles.clear();
     stationActions.clear();
     top->clear(); popular->clear(); newRadio->clear();
     topVector.clear(); popularVector.clear(); newRadioVector.clear();
@@ -783,10 +796,10 @@ void TrayIcon::updatePlayPauseAction()
 {
     if (playback && playback->canPause()) {
         playPauseAction->setText(tr("Pause"));
-        playPauseAction->setIcon(QIcon(PauseIconPath));
+        playPauseAction->setIcon(Theme::menuIcon(PauseIconPath));
     } else {
         playPauseAction->setText(tr("Play"));
-        playPauseAction->setIcon(QIcon(PlayIconPath));
+        playPauseAction->setIcon(Theme::menuIcon(PlayIconPath));
     }
 }
 
@@ -849,4 +862,16 @@ void TrayIcon::updatePanelGeometry()
         positionNowPlayingPanel();
     else
         hideNowPlayingPanel();
+}
+
+void TrayIcon::changeEvent(QEvent *event)
+{
+    QWidget::changeEvent(event);
+    if (event->type() == QEvent::StyleChange || event->type() == QEvent::PaletteChange) {
+        // Wait until the menu has also received the new application style.
+        QTimer::singleShot(0, this, [this] {
+            if (!m_shuttingDown && nowPlayingWidget && nowPlayingWidget->isVisible())
+                updateNowPlayingPanelStyle();
+        });
+    }
 }

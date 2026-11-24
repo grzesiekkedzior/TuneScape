@@ -17,9 +17,19 @@
 #include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QTimer>
+#include <QTextCursor>
+#include <QTextDocument>
 #include <QUrlQuery>
 #include <QtTest>
 #include <QSortFilterProxyModel>
+#include <QPainter>
+#include <QSettings>
+#include <QFontDatabase>
+#include <QStandardPaths>
+#include <QStyleOptionButton>
+#include <QStyleOptionToolButton>
+#include <QToolButton>
+#include <cmath>
 #include "ui_mainwindow.h"
 #include "include/AppConfig.h"
 #include "include/Country.h"
@@ -304,6 +314,28 @@ class TuneScapeTests : public QObject
     Q_OBJECT
 
 private slots:
+    void testNowPlayingResolution_data();
+    void testNowPlayingResolution();
+    void testNowPlayingIndependentEnrichment();
+    void testNowPlayingSessionAndCoverRace();
+    void testNowPlayingImageFailures_data();
+    void testNowPlayingImageFailures();
+    void testTrackNotifications_data();
+    void testTrackNotifications();
+    void testBottomBarScaling_data();
+    void testBottomBarScaling();
+    void testAlbumSelectionPolicy_data();
+    void testAlbumSelectionPolicy();
+    void testThemeLoading_data();
+    void testThemeLoading();
+    void testThemeButtonStates_data();
+    void testThemeButtonStates();
+    void testThemeMissingFiles();
+    void testThemeWindowSynchronization();
+    void testThemeIconsAndImages_data();
+    void testThemeIconsAndImages();
+    void testThemeScaling_data();
+    void testThemeScaling();
     void testTrayRestoresWindow_data();
     void testTrayRestoresWindow();
     void testTrayAvailability_data();
@@ -3562,6 +3594,753 @@ void TuneScapeTests::testWindowGeometry()
     QCOMPARE(WindowPresentation::fittedGeometry(geometry, screens), expected);
     QVERIFY(WindowPresentation::supportsPositioning("windows")); QVERIFY(WindowPresentation::supportsPositioning("xcb"));
     QVERIFY(!WindowPresentation::supportsPositioning("wayland")); QVERIFY(!WindowPresentation::supportsPositioning("wayland-egl"));
+}
+
+namespace {
+// Appearance changes in a test must not leak to the remaining suite or persisted preferences.
+struct AppearanceGuard {
+    QString sheet = qApp->styleSheet();
+    QPalette palette = qApp->palette();
+    QVariant iconColor = qApp->property("tunescape.controlIconColor");
+    QVariant recordingColor = qApp->property("tunescape.recordingIconColor");
+    QVariant menuColor = qApp->property("tunescape.menuIconColor");
+    bool hadSettings = QFile::exists("application.properties");
+    QByteArray settings = fileContents("application.properties");
+    AppearanceGuard() {
+#ifdef Q_OS_WIN
+        // The offscreen plugin does not discover Windows fonts. Read an installed font;
+        // no production font/style setting or font deployment is changed.
+        static const int font = [] {
+            for (const auto &directory : QStandardPaths::standardLocations(QStandardPaths::FontsLocation)) {
+                const auto path = QDir(directory).filePath("segoeui.ttf");
+                if (QFile::exists(path)) return QFontDatabase::addApplicationFont(path);
+            }
+            return -1;
+        }();
+        Q_UNUSED(font);
+#endif
+    }
+    ~AppearanceGuard() {
+        qApp->setStyleSheet({});
+        qApp->setPalette(palette);
+        qApp->setProperty("tunescape.controlIconColor", iconColor);
+        qApp->setProperty("tunescape.recordingIconColor", recordingColor);
+        qApp->setProperty("tunescape.menuIconColor", menuColor);
+        qApp->setStyleSheet(sheet);
+        if (hadSettings) writeFixture("application.properties", settings);
+        else QFile::remove("application.properties");
+    }
+};
+
+QPalette testPalette(bool dark)
+{
+    QPalette result;
+    for (auto group : {QPalette::Active, QPalette::Inactive, QPalette::Disabled}) {
+        result.setColor(group, QPalette::Window, QColor(dark ? "#242424" : "#f0f0f0"));
+        result.setColor(group, QPalette::WindowText, QColor(dark ? "#eeeeee" : "#101010"));
+        result.setColor(group, QPalette::Button, QColor(dark ? "#3b3b3b" : "#e8e8e8"));
+        result.setColor(group, QPalette::ButtonText, QColor(dark ? "#eeeeee" : "#101010"));
+        result.setColor(group, QPalette::Base, QColor(dark ? "#202020" : "#ffffff"));
+        result.setColor(group, QPalette::Text, QColor(dark ? "#eeeeee" : "#101010"));
+        result.setColor(group, QPalette::Midlight, QColor(dark ? "#505050" : "#eeeeee"));
+        result.setColor(group, QPalette::Mid, QColor(dark ? "#808080" : "#707070"));
+        result.setColor(group, QPalette::Highlight, QColor("#3266ac"));
+        result.setColor(group, QPalette::HighlightedText, QColor("#ffffff"));
+    }
+    result.setColor(QPalette::Disabled, QPalette::ButtonText, QColor(dark ? "#a0a0a0" : "#707070"));
+    return result;
+}
+
+double contrast(const QColor &a, const QColor &b)
+{
+    auto luminance = [](const QColor &color) {
+        auto linear = [](double c) { return c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4); };
+        return 0.2126 * linear(color.redF()) + 0.7152 * linear(color.greenF()) + 0.0722 * linear(color.blueF());
+    };
+    const auto x = luminance(a), y = luminance(b);
+    return (qMax(x, y) + 0.05) / (qMin(x, y) + 0.05);
+}
+
+QColor glyphColor(const QPixmap &pixmap)
+{
+    const auto image = pixmap.toImage();
+    QColor result(Qt::transparent);
+    for (int y = 0; y < image.height(); ++y)
+        for (int x = 0; x < image.width(); ++x) {
+            const auto color = image.pixelColor(x, y);
+            if (color.alpha() > result.alpha()) result = color;
+        }
+    return result;
+}
+
+QImage buttonImage(QAbstractButton &button, QStyle::State state)
+{
+    button.setEnabled(state.testFlag(QStyle::State_Enabled));
+    button.resize(100, 36);
+    button.ensurePolished();
+    QImage image(button.size(), QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::transparent);
+    QPainter painter(&image);
+    if (auto *tool = qobject_cast<QToolButton *>(&button)) {
+        QStyleOptionToolButton option; option.initFrom(tool);
+        option.state = state | QStyle::State_Active;
+        option.subControls = QStyle::SC_ToolButton;
+        option.text = button.text(); option.toolButtonStyle = Qt::ToolButtonTextOnly;
+        tool->style()->drawComplexControl(QStyle::CC_ToolButton, &option, &painter, tool);
+    } else {
+        QStyleOptionButton option; option.initFrom(&button);
+        option.state = state | QStyle::State_Active;
+        option.text = button.text();
+        button.style()->drawControl(QStyle::CE_PushButton, &option, &painter, &button);
+    }
+    return image;
+}
+
+void saveAppearance(QWidget &window, const QString &name)
+{
+    const auto directory = qEnvironmentVariable("TUNESCAPE_GUI_ARTIFACTS");
+    if (!directory.isEmpty()) {
+        QDir().mkpath(directory);
+        window.grab().save(QDir(directory).filePath(name + ".png"));
+    }
+}
+}
+
+void TuneScapeTests::testThemeLoading_data()
+{
+    QTest::addColumn<int>("type"); QTest::addColumn<QString>("file");
+    QTest::newRow("system") << int(Theme::Type::System) << QString("LightTheme.qss");
+    QTest::newRow("dark") << int(Theme::Type::Dark) << QString("Combinear.qss");
+    QTest::newRow("classic") << int(Theme::Type::Classic) << QString("Light.qss");
+    QTest::newRow("cyberpunk") << int(Theme::Type::Cyberpunk) << QString("Cyberpunk.qss");
+}
+void TuneScapeTests::testThemeLoading()
+{
+    QFETCH(int, type); QFETCH(QString, file);
+    AppearanceGuard guard;
+    QTest::failOnWarning(QRegularExpression(".*(?:stylesheet|style sheet).*", QRegularExpression::CaseInsensitiveOption));
+    qApp->setStyleSheet({});
+    const auto nativeStyleName = qApp->style()->objectName();
+    const QByteArray nativeStyleClass = qApp->style()->metaObject()->className();
+    Theme theme(*qApp); miniplayer mini;
+    const auto expected = QString::fromUtf8(fileContents(":/src/theme/Controls.qss") + '\n' + fileContents(":/src/theme/" + file)).replace("\r\n", "\n");
+    QVERIFY(expected.contains("QPushButton"));
+    for (int i = 0; i < 3; ++i) {
+        QVERIFY(theme.applyTheme(Theme::Type::Cyberpunk));
+        QVERIFY(theme.applyTheme(Theme::Type(type)));
+        QCOMPARE(qApp->styleSheet(), expected);
+        QCOMPARE(theme.currentTheme(), Theme::Type(type));
+        QVERIFY(mini.styleSheet().isEmpty());
+        mini.ensurePolished(); mini.getMui()->play->ensurePolished();
+    }
+    qApp->setStyleSheet({});
+    QCOMPARE(qApp->style()->objectName(), nativeStyleName);
+    QCOMPARE(QByteArray(qApp->style()->metaObject()->className()), nativeStyleClass);
+    QVERIFY(Theme::monochromeIcon(":/does-not-exist.png").isNull());
+}
+
+void TuneScapeTests::testThemeButtonStates_data()
+{
+    QTest::addColumn<int>("type"); QTest::addColumn<bool>("darkPalette");
+    for (int type = 0; type < 4; ++type)
+        for (bool dark : {false, true})
+            QTest::newRow(qPrintable(QString::number(type) + (dark ? "-dark-palette" : "-light-palette"))) << type << dark;
+}
+void TuneScapeTests::testThemeButtonStates()
+{
+    QFETCH(int, type); QFETCH(bool, darkPalette);
+    AppearanceGuard guard; qApp->setStyleSheet({}); qApp->setPalette(testPalette(darkPalette));
+    Theme theme(*qApp); QVERIFY(theme.applyTheme(Theme::Type(type)));
+    QPushButton push("Play"); QToolButton tool; tool.setText("Play");
+    const QList<QStyle::State> states = {QStyle::State_Enabled | QStyle::State_Raised,
+        QStyle::State_Enabled | QStyle::State_MouseOver, QStyle::State_Enabled | QStyle::State_Sunken,
+        QStyle::State_Enabled | QStyle::State_On, QStyle::State_None};
+    QList<QColor> backgrounds;
+    for (const auto state : states) {
+        const auto a = buttonImage(push, state), b = buttonImage(tool, state);
+        const auto background = a.pixelColor(8, 18);
+        QCOMPARE(background, b.pixelColor(8, 18));
+        backgrounds.append(background);
+        if (state.testFlag(QStyle::State_Enabled)) {
+            for (const auto &path : {":/images/img/red-save-32.png", ":/images/img/stoprecord.png"}) {
+                const auto foreground = glyphColor(Theme::recordingIcon(path).pixmap({20,20}));
+                QVERIFY2(contrast(foreground, background) >= 3.0, qPrintable(QString("Record %1 on %2").arg(foreground.name(), background.name())));
+            }
+        }
+        const auto group = state.testFlag(QStyle::State_Enabled) ? QPalette::Active : QPalette::Disabled;
+        const auto text = push.palette().color(group, QPalette::ButtonText);
+        QVERIFY2(contrast(text, background) >= (state.testFlag(QStyle::State_Enabled) ? 4.5 : 2.0),
+                 qPrintable(QString("Text %1 on %2, contrast %3").arg(text.name(), background.name()).arg(contrast(text, background))));
+        push.setText({}); const auto empty = buttonImage(push, state); push.setText("Play");
+        QVERIFY(a != empty); // Actual text pixels were drawn, not just a palette assertion.
+    }
+    QVERIFY(backgrounds[0] != backgrounds[1]); QVERIFY(backgrounds[0] != backgrounds[4]);
+    if (type == int(Theme::Type::System)) QCOMPARE(backgrounds[0], testPalette(darkPalette).color(QPalette::Button));
+    else if (type == int(Theme::Type::Dark)) QVERIFY(backgrounds[0].lightnessF() < 0.5);
+    else if (type == int(Theme::Type::Classic)) QVERIFY(backgrounds[0].lightnessF() > 0.8);
+    else { QVERIFY(backgrounds[0].red() > 200); QVERIFY(backgrounds[0].blue() < 100); }
+    const auto row = theme.playingRowColor();
+    QVERIFY(contrast(row, row.lightnessF() < 0.5 ? QColor(Qt::white) : QColor(Qt::black)) >= 4.5);
+    QMenu menu; menu.addAction("Menu"); menu.ensurePolished(); menu.adjustSize();
+    const auto background = menu.grab().toImage().pixelColor(menu.width()/2, 2);
+    const auto menuIcon = Theme::menuIcon(":/images/img/exit64.png");
+    QVERIFY(contrast(glyphColor(menuIcon.pixmap({20,20})), background) >= 4.5);
+}
+
+void TuneScapeTests::testThemeMissingFiles()
+{
+    AppearanceGuard guard; QTemporaryDir directory; QVERIFY(directory.isValid());
+    QVERIFY(QFile::copy(":/src/theme/Controls.qss", directory.filePath("Controls.qss")));
+    QVERIFY(QFile::copy(":/src/theme/Combinear.qss", directory.filePath("Combinear.qss")));
+    QVERIFY(QFile::setPermissions(directory.filePath("Controls.qss"), QFile::ReadOwner | QFile::WriteOwner));
+    QVERIFY(QFile::setPermissions(directory.filePath("Combinear.qss"), QFile::ReadOwner | QFile::WriteOwner));
+    { QSettings settings("application.properties", QSettings::IniFormat); settings.setValue("theme", "dark"); }
+    Theme theme(*qApp, nullptr, directory.path()); QCOMPARE(theme.currentTheme(), Theme::Type::Dark);
+    const auto previous = qApp->styleSheet(); QSignalSpy changes(&theme, &Theme::themeChanged);
+    QTest::ignoreMessage(QtWarningMsg, QRegularExpression("Unable to open theme file:.*Light.qss.*"));
+    QVERIFY(!theme.applyTheme(Theme::Type::Classic));
+    QCOMPARE(qApp->styleSheet(), previous); QCOMPARE(theme.currentTheme(), Theme::Type::Dark); QCOMPARE(changes.size(), 0);
+    QVERIFY(writeFixture(directory.filePath("Light.qss"), " \n\t"));
+    QVERIFY(!theme.applyTheme(Theme::Type::Classic)); QCOMPARE(qApp->styleSheet(), previous);
+    { QSettings settings("application.properties", QSettings::IniFormat); QCOMPARE(settings.value("theme").toString(), QString("dark")); }
+    QVERIFY(QFile::remove(directory.filePath("Controls.qss")));
+    QTest::ignoreMessage(QtWarningMsg, QRegularExpression("Unable to open theme file:.*Controls.qss.*"));
+    QVERIFY(!theme.applyTheme(Theme::Type::Dark)); QCOMPARE(qApp->styleSheet(), previous);
+    QTest::ignoreMessage(QtWarningMsg, QRegularExpression("Unable to open theme file:.*Controls.qss.*"));
+    QTest::ignoreMessage(QtWarningMsg, QRegularExpression("Unable to open theme file:.*Controls.qss.*"));
+    QTest::ignoreMessage(QtWarningMsg, QRegularExpression("Unable to open theme file:.*LightTheme.qss.*"));
+    Theme fallback(*qApp, nullptr, directory.path());
+    QCOMPARE(fallback.currentTheme(), Theme::Type::System); QVERIFY(qApp->styleSheet().isEmpty());
+}
+
+void TuneScapeTests::testThemeWindowSynchronization()
+{
+    AppearanceGuard guard;
+    QTest::failOnWarning(QRegularExpression(".*(?:stylesheet|style sheet).*", QRegularExpression::CaseInsensitiveOption));
+    TestHttpServer http; QVERIFY(http.listen()); serveCatalog(http);
+    RadioBrowserApi api({http.url("/")}, 1500); ControlledAudio audio; PlaybackController playback(audio);
+    Theme theme(*qApp); MainWindow window(theme, nullptr, &api, &playback);
+    auto *list = window.findChild<RadioList *>(); auto *tray = window.findChild<TrayIcon *>(); QVERIFY(list && tray);
+    window.show(); playback.play(playbackStation("Theme session", http.url("/live"))); audio.confirmPlaying();
+    QTRY_VERIFY(http.client("/live")); const auto generation = playback.generation();
+    window.getUi()->minplr->click(); auto &mini = list->miniPlayerWindow();
+    auto *menu = tray->getSystemTrayIcon()->contextMenu();
+    QAction *pin = nullptr;
+    for (auto *action : menu->actions()) if (action->isCheckable()) pin = action;
+    QVERIFY(pin); pin->setChecked(true);
+    QWidget *panel = nullptr;
+    for (auto *widget : QApplication::topLevelWidgets()) if (widget->objectName() == "nowPlayingWindow") panel = widget;
+    QVERIFY(panel);
+    auto *panelFrame = panel->findChild<QWidget *>("nowPlayingPanel");
+    auto *panelButton = panel->findChild<QPushButton *>(); QVERIFY(panelFrame && panelButton);
+    for (auto type : {Theme::Type::Dark, Theme::Type::Classic, Theme::Type::Cyberpunk, Theme::Type::System, Theme::Type::Dark}) {
+        QVERIFY(theme.applyTheme(type)); QCoreApplication::processEvents();
+        window.getUi()->playPause->ensurePolished(); mini.getMui()->play->ensurePolished();
+        QCOMPARE(window.getUi()->playPause->palette().color(QPalette::ButtonText), mini.getMui()->play->palette().color(QPalette::ButtonText));
+        QCOMPARE(glyphColor(window.getUi()->playPause->icon().pixmap({20,20})), glyphColor(mini.getMui()->play->icon().pixmap({20,20})));
+        QVERIFY(mini.isVisible()); QVERIFY(!window.isVisible());
+        QCOMPARE(playback.generation(), generation); QCOMPARE(playback.state(), PlaybackController::State::Playing);
+        QCOMPARE(audio.attempts.size(), 1); QCOMPARE(audio.stops, 0);
+        QTRY_VERIFY(panel->isVisible());
+        QTRY_VERIFY(contrast(glyphColor(panelButton->icon().pixmap({18,18})), panelFrame->grab().toImage().pixelColor(12,12)) >= 4.5);
+        saveAppearance(mini, "mini-" + QString::number(int(type)));
+        saveAppearance(*panel, "panel-" + QString::number(int(type)));
+    }
+    mini.close(); QVERIFY(window.isVisible());
+    saveAppearance(window, "main-dark");
+    pin->setChecked(false);
+    playback.stop(); QTRY_COMPARE(http.client("/live")->state(), QAbstractSocket::UnconnectedState);
+}
+
+void TuneScapeTests::testThemeIconsAndImages_data()
+{
+    QTest::addColumn<qreal>("dpr");
+    for (qreal dpr : {1.0, 1.25, 1.5, 2.0}) QTest::newRow(qPrintable(QString::number(dpr))) << dpr;
+}
+void TuneScapeTests::testThemeIconsAndImages()
+{
+    QFETCH(qreal, dpr); AppearanceGuard guard;
+    qApp->setStyleSheet({}); qApp->setPalette(testPalette(false)); Theme theme(*qApp);
+    const auto icon = Theme::monochromeIcon(":/images/img/play30.png");
+    const auto record = QIcon(":/images/img/red-save-32.png").pixmap({20,20}, dpr);
+    for (auto type : {Theme::Type::Dark, Theme::Type::Classic, Theme::Type::Cyberpunk, Theme::Type::System}) {
+        QVERIFY(theme.applyTheme(type));
+        const auto normal = icon.pixmap({20,20}, dpr), disabled = icon.pixmap({20,20}, dpr, QIcon::Disabled);
+        QCOMPARE(glyphColor(icon.pixmap({20,20}, dpr, QIcon::Active)), glyphColor(normal));
+        QCOMPARE(normal.size(), QSize(20,20) * dpr); QCOMPARE(normal.devicePixelRatioF(), dpr);
+        QCOMPARE(normal.deviceIndependentSize(), QSizeF(20,20));
+        const auto foreground = glyphColor(normal), faded = glyphColor(disabled);
+        QVERIFY(foreground.alpha() > 240); QVERIFY(faded.alpha() > 0);
+        QVERIFY(faded != foreground);
+        if (type == Theme::Type::Dark) QCOMPARE(foreground, QColor(Qt::white));
+        else if (type == Theme::Type::System) QCOMPARE(foreground, testPalette(false).color(QPalette::ButtonText));
+        else QCOMPARE(foreground, QColor("#080a0f"));
+        QCOMPARE(QIcon(":/images/img/red-save-32.png").pixmap({20,20}, dpr).toImage(), record.toImage());
+    }
+    QMainWindow window; Ui::MainWindow ui; ui.setupUi(&window); miniplayer mini;
+    ControlledAudio audio; PlaybackController playback(audio); PlayerUIController controls;
+    controls.initialize(&ui, &mini, playback);
+    QPixmap image(QSize(120,60) * dpr); image.setDevicePixelRatio(dpr); image.fill(Qt::red);
+    controls.setStationImage(image);
+    for (auto *label : {ui.infoLabel, ui.radioIcon, mini.getMui()->radioImage}) {
+        QVERIFY(!label->hasScaledContents());
+        const auto displayed = label->pixmap();
+        // QLabel can retain the source DPR or provide a pixmap for its screen (Qt version dependent).
+        QVERIFY(displayed.deviceIndependentSize().height() > 0);
+        QVERIFY(qAbs(displayed.width() / double(displayed.height()) - 2.0) < 0.03);
+        QVERIFY(displayed.deviceIndependentSize().width() <= 120);
+    }
+    QVERIFY(!fileContents(":/images/img/checkmark.svg").isEmpty());
+}
+
+void TuneScapeTests::testThemeScaling_data()
+{
+    QTest::addColumn<qreal>("scale");
+    for (qreal scale : {1.0,1.25,1.5,2.0}) QTest::newRow(qPrintable(QString::number(scale))) << scale;
+}
+void TuneScapeTests::testThemeScaling()
+{
+    QFETCH(qreal, scale);
+    if (!qEnvironmentVariableIsSet("TUNESCAPE_SCALE_CHILD")) {
+        QTemporaryDir logs; QVERIFY(logs.isValid()); const auto log = logs.filePath("scale.txt");
+        QProcess child; auto env = QProcessEnvironment::systemEnvironment();
+        env.insert("TUNESCAPE_SCALE_CHILD", "1"); env.insert("QT_SCALE_FACTOR", QString::number(scale));
+        env.insert("QT_SCALE_FACTOR_ROUNDING_POLICY", "PassThrough"); env.insert("QT_QPA_PLATFORM", "offscreen");
+        child.setProcessEnvironment(env);
+        child.start(QCoreApplication::applicationFilePath(), {QString("testThemeScaling:") + QTest::currentDataTag(), "-o", log + ",txt"});
+        QVERIFY(child.waitForStarted(5000));
+        if (!child.waitForFinished(15000)) { child.kill(); child.waitForFinished(); QFAIL("Scaling subprocess timeout"); }
+        qInfo().noquote() << fileContents(log); QCOMPARE(child.exitStatus(), QProcess::NormalExit); QCOMPARE(child.exitCode(), 0);
+        return;
+    }
+    AppearanceGuard guard; Theme theme(*qApp);
+    TestHttpServer http; QVERIFY(http.listen()); serveCatalog(http); RadioBrowserApi api({http.url("/")},1500);
+    ControlledAudio audio; PlaybackController playback(audio); MainWindow window(theme,nullptr,&api,&playback);
+    window.show(); auto *list=window.findChild<RadioList *>(); QVERIFY(list);
+    auto &mini=list->miniPlayerWindow(); window.getUi()->minplr->click();
+    QCoreApplication::processEvents();
+    QCOMPARE(mini.devicePixelRatioF(),scale);
+    QCOMPARE(window.getUi()->playPause->height(),46);
+    QVERIFY(window.getUi()->playPause->width() >= 44);
+    QVERIFY(window.getUi()->playPause->width() <= 52);
+    QCOMPARE(mini.getMui()->play->size(),QSize(60,60)); QCOMPARE(mini.getMui()->maxWindow->size(),QSize(40,40));
+    for (auto *button : {window.getUi()->stop,window.getUi()->record,window.getUi()->volume,mini.getMui()->play}) {
+        QVERIFY(button->width() >= button->iconSize().width()+8); QVERIFY(button->height() >= button->iconSize().height()+8);
+    }
+    const auto snapshot=mini.grab(); QCOMPARE(snapshot.size(),mini.size()*scale);
+    saveAppearance(mini,"scale-"+QString::number(scale));
+    QCOMPARE(playback.state(),PlaybackController::State::Idle); QCOMPARE(audio.attempts.size(),0);
+}
+
+void TuneScapeTests::testNowPlayingResolution_data()
+{
+    QTest::addColumn<QString>("scenario");
+    for (const auto *scenario : {"matched", "no-recording", "ambiguous-recording", "no-album", "cover-404", "cover-500",
+                                "empty-cover", "back-only", "same-album-group", "ambiguous-releases", "truncated-releases", "metadata-500"})
+        QTest::newRow(scenario) << QString(scenario);
+}
+
+void TuneScapeTests::testNowPlayingResolution()
+{
+    QFETCH(QString, scenario); AppearanceGuard guard;
+    TestHttpServer http; QVERIFY(http.listen()); auto resolver = metadataResolver(http);
+    QMainWindow window; Ui::MainWindow ui; ui.setupUi(&window); IconLoader images; TrackView view(&ui, nullptr, &images);
+    connect(resolver.get(), &music_data::ResolverService::trackReady, &view, &TrackView::setTrack);
+    connect(resolver.get(), &music_data::ResolverService::cleared, &view, &TrackView::clear);
+    music_data::Track latest;
+    connect(resolver.get(), &music_data::ResolverService::trackReady, this, [&](const auto &track) { latest = track; });
+    const QString groupId = "00000000-0000-0000-0000-000000000010";
+    auto lookup = recording("One"); lookup["length"] = 185000; lookup["disambiguation"] = "Studio <version>";
+    auto release = lookup["releases"].toArray().first().toObject(); release["country"] = "PL"; release["status"] = "Official";
+    lookup["releases"] = QJsonArray{release};
+    if (scenario == "no-album") lookup["releases"] = QJsonArray{};
+    if (scenario == "same-album-group" || scenario == "ambiguous-releases") {
+        const QJsonObject group{{"id", groupId}, {"title", "Album"}};
+        release["release-group"] = group;
+        auto other = release; other["id"] = "00000000-0000-0000-0000-000000000011"; other["date"] = "1999";
+        if (scenario == "ambiguous-releases") other["release-group"] = QJsonObject{{"id", ArtistId}, {"title", "Other album"}};
+        lookup["releases"] = QJsonArray{release, other};
+    }
+    if (scenario == "truncated-releases") lookup["release-count"] = 2;
+    int lookups = 0, covers = 0;
+    QByteArray coverPath;
+    http.onRequest = [&](QTcpSocket *socket, const QByteArray &target) {
+        const auto path = QUrl::fromEncoded(target).path(); QJsonObject result; QByteArray status = "200 OK";
+        if (path == "/mb/recording") {
+            auto alternative = recording("One"); alternative["id"] = "00000000-0000-0000-0000-000000000012";
+            const auto recordings = scenario == "no-recording" ? QJsonArray{} : scenario == "ambiguous-recording"
+                ? QJsonArray{recording("One"), alternative} : QJsonArray{recording("One")};
+            result = {{"recordings", recordings}};
+            if (scenario == "metadata-500") status = "500 Failure";
+        } else if (path.startsWith("/mb/recording/")) { ++lookups; result = lookup; }
+        else if (path.startsWith("/cover/") || path.startsWith("/release-group/")) {
+            ++covers; coverPath = path.toUtf8();
+            if (scenario == "cover-404") status = "404 Missing";
+            if (scenario == "cover-500") status = "500 Failure";
+            result = {{"images", scenario == "empty-cover" ? QJsonArray{} : QJsonArray{QJsonObject{
+                {"front", scenario != "back-only"}, {"image", http.url("/image.png").toString()}}}}};
+        } else if (path == "/image.png") {
+            const auto bytes = imageFixture({320,160},Qt::blue); http.respond(socket,bytes,bytes.size(),status,"image/png"); socket->disconnectFromHost(); return;
+        } else if (path.startsWith("/mb/artist/")) {
+            result = {{"relations", QJsonArray{QJsonObject{{"type", "official homepage"}, {"url", QJsonObject{{"resource", "https://source.example/artist"}}}}}}};
+        } else return;
+        const auto bytes = jsonBytes(result); http.respond(socket,bytes,bytes.size(),status,"application/json"); socket->disconnectFromHost();
+    };
+    resolver->resolveTrack("Artist - One");
+    using Metadata = music_data::Track::MetadataState; using Cover = music_data::Track::CoverState;
+    if (scenario == "no-recording" || scenario == "ambiguous-recording" || scenario == "metadata-500") {
+        const auto expected = scenario == "no-recording" ? Metadata::NoMatch : scenario == "metadata-500" ? Metadata::RequestError : Metadata::Ambiguous;
+        QTRY_VERIFY(latest.metadataState == expected);
+        QVERIFY(latest.album.isEmpty()); QVERIFY(latest.coverUrl.isEmpty()); QCOMPARE(lookups,0); QCOMPARE(covers,0);
+        QVERIFY(!ui.description->toPlainText().isEmpty());
+    } else {
+        QTRY_VERIFY(latest.metadataState == Metadata::Matched);
+        QCOMPARE(ui.title->text(),QString("One")); QCOMPARE(ui.artist->text(),QString("Artist"));
+        QCOMPARE(latest.details.value("Length"),QString("3:05"));
+        QVERIFY(ui.description->toPlainText().contains("Studio <version>")); QVERIFY(!ui.description->toHtml().contains("<version>"));
+        QVERIFY(ui.linksBrowser->toHtml().contains("musicbrainz.org/recording/"));
+        if (scenario == "no-album" || scenario == "ambiguous-releases" || scenario == "truncated-releases") {
+            const auto expected = scenario == "no-album" ? Cover::NoRelease : Cover::AmbiguousRelease;
+            QTRY_VERIFY(latest.coverState == expected); QVERIFY(latest.album.isEmpty()); QCOMPARE(covers,0);
+        } else {
+            const auto expected = scenario == "cover-500" ? Cover::RequestError :
+                (scenario == "cover-404" || scenario == "empty-cover" || scenario == "back-only") ? Cover::Unavailable : Cover::Available;
+            QTRY_VERIFY(latest.coverState == expected); QCOMPARE(latest.album,QString("Album")); QCOMPARE(ui.album->text(),latest.album);
+            if (expected == Cover::Available) {
+                QTRY_COMPARE(ui.cover->pixmap().toImage().pixelColor(0,0),QColor(Qt::blue)); QVERIFY(!ui.cover->hasScaledContents());
+            } else { QVERIFY(latest.coverUrl.isEmpty()); QCOMPARE(http.requestCount("/image.png"),0); }
+            if (scenario == "cover-404" || scenario == "cover-500") QCOMPARE(latest.coverHttpStatus,scenario == "cover-404" ? 404 : 500);
+            if (scenario == "same-album-group") {
+                QCOMPARE(coverPath,QString("/release-group/"+groupId).toUtf8());
+                QCOMPARE(latest.releaseGroupId,groupId); QVERIFY(latest.releaseId.isEmpty()); QVERIFY(latest.releaseDate.isEmpty());
+                QVERIFY(ui.description->toPlainText().contains("exact edition is unknown"));
+            } else {
+                QCOMPARE(latest.releaseId,ReleaseId); QCOMPARE(latest.releaseDate,QString("2024"));
+                QVERIFY(ui.description->toPlainText().contains("Release country"));
+            }
+        }
+    }
+    resolver->cancel(); QVERIFY(ui.title->text().isEmpty()); QVERIFY(ui.linksBrowser->toPlainText().isEmpty());
+    QTRY_COMPARE(http.activeConnections(),0);
+}
+
+void TuneScapeTests::testNowPlayingIndependentEnrichment()
+{
+    AppearanceGuard guard; TestHttpServer http; QVERIFY(http.listen()); auto resolver=metadataResolver(http);
+    QMainWindow window; Ui::MainWindow ui; ui.setupUi(&window); IconLoader images; TrackView view(&ui,nullptr,&images);
+    connect(resolver.get(),&music_data::ResolverService::trackReady,&view,&TrackView::setTrack);
+    http.onRequest=[&](QTcpSocket *socket,const QByteArray &target) {
+        const auto path=QUrl::fromEncoded(target).path(); QJsonObject json;
+        if(path=="/mb/recording") json={{"recordings",QJsonArray{recording("One")}}};
+        else if(path.startsWith("/mb/recording/")) json=recording("One");
+        else if(path.startsWith("/cover/")) json={{"images",QJsonArray{QJsonObject{{"front",true},{"image",http.url("/pending.png").toString()}}}}};
+        else return; // Hold image and external-links responses independently.
+        const auto bytes=jsonBytes(json); http.respond(socket,bytes,bytes.size(),"200 OK","application/json"); socket->disconnectFromHost();
+    };
+    resolver->resolveTrack("Artist - One");
+    QTRY_VERIFY(http.client("/pending.png")); QCOMPARE(ui.album->text(),QString("Album"));
+    const auto artistPath="/mb/artist/"+ArtistId;
+    const auto artistTarget=music_data::JsonRequestQueue::withQuery(http.url(artistPath),{{"inc","url-rels"},{"fmt","json"}}).toEncoded(QUrl::RemoveScheme|QUrl::RemoveAuthority);
+    QTRY_VERIFY(http.client(artistTarget));
+    QVERIFY(http.respondJson(artistTarget,"{\"relations\":[]}"));
+    QCoreApplication::processEvents();
+    QCOMPARE(http.requestCount("/pending.png"),1); QCOMPARE(http.client("/pending.png")->state(),QAbstractSocket::ConnectedState);
+    QVERIFY(http.respondImage("/pending.png",imageFixture({320,160},Qt::blue)));
+    QTRY_COMPARE(ui.cover->pixmap().toImage().pixelColor(0,0),QColor(Qt::blue));
+    QVERIFY(qAbs(ui.cover->pixmap().width()/double(ui.cover->pixmap().height())-2.0)<0.03);
+}
+
+void TuneScapeTests::testNowPlayingSessionAndCoverRace()
+{
+    AppearanceGuard guard; TestHttpServer http; QVERIFY(http.listen());
+    const QString secondId="00000000-0000-0000-0000-000000000020", secondRelease="00000000-0000-0000-0000-000000000021";
+    auto second=recording("Two"); second["id"]=secondId; second["releases"]=QJsonArray{QJsonObject{{"id",secondRelease},{"title","Second album"}}};
+    http.onRequest=[&](QTcpSocket *socket,const QByteArray &target) {
+        const auto url=QUrl::fromEncoded(target); const auto path=url.path(); QJsonObject json;
+        if(path.startsWith("/json/")) { http.respond(socket,"[]",2,"200 OK","application/json"); socket->disconnectFromHost(); return; }
+        if(path=="/mb/recording") json={{"recordings",QJsonArray{QUrlQuery(url).queryItemValue("query").contains("Two")?second:recording("One")}}};
+        else if(path=="/mb/recording/"+RecordingId) json=recording("One");
+        else if(path=="/mb/recording/"+secondId) json=second;
+        else if(path.startsWith("/cover/")) json={{"images",QJsonArray{QJsonObject{{"front",true},{"image",http.url(path.endsWith(secondRelease)?"/new.png":"/old.png").toString()}}}}};
+        else if(path.startsWith("/mb/artist/")) json={};
+        else return;
+        const auto bytes=jsonBytes(json); http.respond(socket,bytes,bytes.size(),"200 OK","application/json"); socket->disconnectFromHost();
+    };
+    RadioBrowserApi api({http.url("/")},1500); FavoriteManager favorites; ControlledAudio audio; PlaybackController playback(audio);
+    QMainWindow window; Ui::MainWindow ui; ui.setupUi(&window); RadioList list(&ui,&favorites,&api,&playback); list.setMainWindow(&window);
+    auto resolver=metadataResolver(http); TrackView view(&ui,nullptr,&list.stationImages());
+    connect(&list,&RadioList::trackTitleReceived,resolver.get(),&music_data::ResolverService::resolveTrack);
+    connect(&playback,&PlaybackController::sessionChanged,resolver.get(),&music_data::ResolverService::cancel);
+    connect(resolver.get(),&music_data::ResolverService::cleared,&view,&TrackView::clear);
+    connect(resolver.get(),&music_data::ResolverService::trackReady,&view,&TrackView::setTrack);
+    auto *mb=resolver->findChild<music_data::MusicBrainzClient *>(); auto *caa=resolver->findChild<music_data::CoverArtClient *>();
+    QSignalSpy searches(mb,&music_data::MusicBrainzClient::searchFinished);
+    window.show(); ui.minplr->click();
+    playback.play(playbackStation("Local",http.url("/live"))); audio.confirmPlaying(); QTRY_VERIFY(http.client("/live"));
+    QVERIFY(respondIcy(http.client("/live"),"StreamTitle='Artist - One';")); QTRY_VERIFY(http.client("/old.png"));
+    const QPointer<QTcpSocket> oldImage=http.client("/old.png"); const auto oldToken=searches.first().at(0).toULongLong();
+    const auto next=icyBlock("StreamTitle='Artist - Two';"); QCOMPARE(http.client("/live")->write(next),next.size());
+    QTRY_COMPARE(ui.title->text(),QString("Two")); QTRY_VERIFY(!oldImage || oldImage->state()==QAbstractSocket::UnconnectedState);
+    QTRY_VERIFY(http.client("/new.png")); QVERIFY(http.respondImage("/new.png",imageFixture({240,120},Qt::blue)));
+    QTRY_COMPARE(ui.cover->pixmap().toImage().pixelColor(0,0),QColor(Qt::blue)); QCOMPARE(ui.album->text(),QString("Second album"));
+    emit caa->coverFinished(oldToken,{{"images",QJsonArray{QJsonObject{{"image",http.url("/wrong.png").toString()}}}}});
+    QCOMPARE(ui.cover->pixmap().toImage().pixelColor(0,0),QColor(Qt::blue)); QCOMPARE(http.requestCount("/wrong.png"),0);
+    QVERIFY(!window.isVisible()); QVERIFY(list.miniPlayerWindow().isVisible());
+    QCOMPARE(list.miniPlayerWindow().getMui()->radioText->text(),QString("Artist - Two"));
+    ui.stop->click(); QVERIFY(ui.title->text().isEmpty()); QVERIFY(ui.album->text().isEmpty()); QVERIFY(ui.linksBrowser->toPlainText().isEmpty());
+    QVERIFY(ui.description->toPlainText().contains("Start playback"));
+    emit caa->coverFinished(oldToken,{{"images",QJsonArray{QJsonObject{{"image",http.url("/wrong.png").toString()}}}}});
+    QVERIFY(ui.title->text().isEmpty()); QTRY_COMPARE(http.activeConnections(),0);
+}
+
+void TuneScapeTests::testNowPlayingImageFailures_data()
+{
+    QTest::addColumn<QString>("scenario");
+    for(const auto *scenario:{"valid","404","invalid-image","timeout"}) QTest::newRow(scenario)<<QString(scenario);
+}
+void TuneScapeTests::testNowPlayingImageFailures()
+{
+    QFETCH(QString,scenario); AppearanceGuard guard; TestHttpServer http; QVERIFY(http.listen());
+    IconLoader images(nullptr,16*1024*1024,scenario=="timeout"?150:3000); QMainWindow window; Ui::MainWindow ui; ui.setupUi(&window); TrackView view(&ui,nullptr,&images);
+    music_data::Track track; track.title="Title <plain>"; track.artist="Artist"; track.album="Album"; track.releaseDate="2024-01-01";
+    track.metadataState=music_data::Track::MetadataState::Matched; track.coverState=music_data::Track::CoverState::Available; track.coverUrl=http.url("/cover.png").toString();
+    view.setTrack(track); QTRY_VERIFY(http.client("/cover.png"));
+    if(scenario=="valid") QVERIFY(http.respondImage("/cover.png",imageFixture({400,200},Qt::blue)));
+    else if(scenario=="404") QVERIFY(http.respondImage("/cover.png","missing","404 Missing"));
+    else if(scenario=="invalid-image") QVERIFY(http.respondImage("/cover.png","invalid PNG"));
+    if(scenario=="valid") QTRY_COMPARE(ui.cover->pixmap().toImage().pixelColor(0,0),QColor(Qt::blue));
+    else QTRY_VERIFY(ui.description->toPlainText().contains("could not be downloaded or decoded"));
+    QCOMPARE(ui.title->text(),track.title); QCOMPARE(ui.title->textFormat(),Qt::PlainText); QCOMPARE(ui.album->text(),track.album); QCOMPARE(ui.year->text(),track.releaseDate);
+    QCOMPARE(http.requestCount("/cover.png"),1); view.clear(); QVERIFY(ui.title->text().isEmpty());
+}
+
+void TuneScapeTests::testTrackNotifications_data()
+{
+    QTest::addColumn<QString>("mode");
+    for(const auto *mode:{"visible","minimized","hidden","tray","mini","no-host","disabled","stopped"}) QTest::newRow(mode)<<QString(mode);
+}
+void TuneScapeTests::testTrackNotifications()
+{
+    QFETCH(QString,mode); AppearanceGuard guard;
+    QVERIFY(writeFixture("application.properties",mode=="disabled"?"notifications=false\n":"notifications=true\n"));
+    TestHttpServer http; QVERIFY(http.listen()); serveCatalog(http); RadioBrowserApi api({http.url("/")},1500);
+    FavoriteManager favorites; ControlledAudio audio; PlaybackController playback(audio);
+    QMainWindow window; Ui::MainWindow ui; ui.setupUi(&window); RadioList list(&ui,&favorites,&api,&playback); list.setMainWindow(&window);
+    QStringList sent; const bool host=mode!="no-host";
+    TrayIcon tray(&ui,window,[&]{return host;},[&](const QString &title,const QString &message,const QIcon &icon,int timeout){
+        QCOMPARE(title,QString("Currently playing")); QVERIFY(!icon.isNull()); QCOMPARE(timeout,5000); sent.append(message);
+    }); tray.setRadioList(&list); QCOMPARE(tray.getIsNotificationEnable(),mode!="disabled");
+    QSignalSpy requested(&tray,&TrayIcon::notificationRequested); QSignalSpy titles(&list,&RadioList::trackTitleReceived);
+    window.show();
+    if(mode=="minimized") window.showMinimized();
+    else if(mode=="tray") ui.tryIcon->click();
+    else if(mode=="mini") ui.minplr->click();
+    else if(mode!="visible") window.hide();
+    if(mode=="stopped") { emit list.trackTitleReceived("Late title"); QCOMPARE(sent.size(),0); return; }
+    const bool shouldNotify=mode=="hidden"||mode=="tray"||mode=="mini";
+    playback.play(playbackStation("Station A",http.url("/a"))); audio.confirmPlaying(); QTRY_VERIFY(http.client("/a"));
+    QVERIFY(respondIcy(http.client("/a"),"StreamTitle='Artist - One';")); QTRY_COMPARE(titles.size(),1);
+    QCOMPARE(sent.size(),shouldNotify?1:0);
+    const auto blocks=icyBlock("StreamTitle='Artist - One';").repeated(2)+icyBlock("StreamTitle='Artist - Two';");
+    QCOMPARE(http.client("/a")->write(blocks),blocks.size()); QTRY_COMPARE(titles.size(),2); QCOMPARE(sent.size(),shouldNotify?2:0);
+    playback.play(playbackStation("Station B",http.url("/b"))); audio.confirmPlaying(); QTRY_VERIFY(http.client("/b"));
+    QVERIFY(respondIcy(http.client("/b"),"StreamTitle='Artist - One';")); QTRY_COMPARE(titles.size(),3);
+    QCOMPARE(sent.size(),shouldNotify?3:0); QCOMPARE(requested.size(),sent.size());
+    if(shouldNotify) QVERIFY(tray.getSystemTrayIcon()->isVisible());
+    if(!host) QVERIFY(!tray.getSystemTrayIcon()->isVisible());
+    playback.stop(); emit list.trackTitleReceived("Late title"); QCOMPARE(requested.size(),sent.size()); QCOMPARE(sent.size(),shouldNotify?3:0);
+    QTRY_COMPARE(http.activeConnections(),0);
+}
+
+void TuneScapeTests::testBottomBarScaling_data()
+{
+    QTest::addColumn<qreal>("scale");
+    for(qreal scale:{1.0,1.25,1.5,2.0}) QTest::newRow(qPrintable(QString::number(scale)))<<scale;
+}
+void TuneScapeTests::testBottomBarScaling()
+{
+    QFETCH(qreal,scale);
+    if(!qEnvironmentVariableIsSet("TUNESCAPE_BAR_CHILD")) {
+        QTemporaryDir logs; QVERIFY(logs.isValid()); const auto log=logs.filePath("bar.txt"); QProcess child;
+        auto env=QProcessEnvironment::systemEnvironment(); env.insert("TUNESCAPE_BAR_CHILD","1"); env.insert("QT_SCALE_FACTOR",QString::number(scale));
+        env.insert("QT_SCALE_FACTOR_ROUNDING_POLICY","PassThrough"); env.insert("QT_QPA_PLATFORM","offscreen"); child.setProcessEnvironment(env);
+        child.start(QCoreApplication::applicationFilePath(),{QString("testBottomBarScaling:")+QTest::currentDataTag(),"-o",log+",txt"});
+        QVERIFY(child.waitForStarted(5000)); if(!child.waitForFinished(25000)){child.kill();child.waitForFinished();QFAIL("Bottom bar subprocess timeout");}
+        qInfo().noquote()<<fileContents(log); QCOMPARE(child.exitStatus(),QProcess::NormalExit); QCOMPARE(child.exitCode(),0); return;
+    }
+    AppearanceGuard guard; Theme theme(*qApp); TestHttpServer http; QVERIFY(http.listen());
+    http.onRequest=[&](QTcpSocket *socket,const QByteArray &target) {
+        if(target.startsWith("/json/")) { http.respond(socket,"[]",2,"200 OK","application/json"); socket->disconnectFromHost(); }
+        else if(target=="/art.png") { const auto bytes=imageFixture({240,240},Qt::blue); http.respond(socket,bytes,bytes.size(),"200 OK","image/png"); socket->disconnectFromHost(); }
+    };
+    RadioBrowserApi api({http.url("/")},1500); ControlledAudio audio; PlaybackController playback(audio); MainWindow window(theme,nullptr,&api,&playback);
+    auto *ui=window.getUi(); auto *view=window.findChild<TrackView *>(); QVERIFY(view);
+    music_data::Track track; track.title="Example title"; track.artist="Artist"; track.album="Album"; track.releaseDate="2024";
+    track.metadataState=music_data::Track::MetadataState::Matched; track.coverState=music_data::Track::CoverState::Available; track.details["Length"]="3:05";
+    track.coverUrl=http.url("/art.png").toString(); track.details["Release country"]="PL"; track.details["Release status"]="Official";
+    track.links["MusicBrainz"].append(QUrl("https://musicbrainz.org/recording/"+RecordingId));
+    const QList<QAbstractButton *> buttons={ui->stop,ui->playPause,ui->favorite,ui->record,ui->volume,ui->infoApp,ui->menuButton,ui->themeButton,ui->minplr,ui->tryIcon};
+    window.show(); ui->tabRadioListWidget->setCurrentWidget(ui->musicTab); ui->recordLabel->setText("Recording: 123,456,789 bytes");
+    view->setTrack(track);
+    for(auto type:{Theme::Type::System,Theme::Type::Dark,Theme::Type::Classic,Theme::Type::Cyberpunk}) {
+        QVERIFY(theme.applyTheme(type));
+        QTRY_COMPARE(ui->cover->pixmap().toImage().pixelColor(0,0),QColor(Qt::blue));
+        for(int width:{980,720}) {
+            window.resize(width,660); QCoreApplication::processEvents(); ui->horizontalBarLayout->activate();
+            QVERIFY2(window.width()<=width,qPrintable(QString("Window minimum exceeded %1: %2").arg(width).arg(window.width())));
+            QList<QRect> occupied;
+            for(auto *button:buttons) {
+                QVERIFY(button->isVisible()); QVERIFY(button->width()>=36); QVERIFY(button->height()>=42);
+                QVERIFY(button->width()>=button->iconSize().width()+12);
+                if (width == 980) QCOMPARE(button->size(), button == ui->playPause ? QSize(52,46) : QSize(46,42));
+                const auto center = button->mapTo(ui->centralwidget, button->rect().center()).y();
+                QVERIFY(qAbs(center-ui->stop->mapTo(ui->centralwidget,ui->stop->rect().center()).y())<=1);
+                const QRect bounds(button->mapTo(ui->centralwidget,QPoint(0,0)),button->size()); QVERIFY(ui->centralwidget->rect().contains(bounds));
+                for(const auto &other:occupied) QVERIFY(!bounds.intersects(other));
+                occupied.append(bounds);
+            }
+            QVERIFY(ui->serachInput->width()>=80); QVERIFY(ui->horizontalVolumeSlider->width()>=64);
+            QVERIFY(ui->recordLabel->height()>=ui->recordLabel->heightForWidth(ui->recordLabel->width()));
+            QCOMPARE(window.devicePixelRatioF(),scale); QCOMPARE(ui->title->text(),track.title); QCOMPARE(ui->album->text(),track.album);
+            QVERIFY(ui->description->isVisible()); QVERIFY(ui->linksBrowser->isVisible());
+            auto readableLink = [&] {
+                const auto anchor = ui->linksBrowser->document()->find("https://musicbrainz.org");
+                if (anchor.isNull() || !anchor.charFormat().isAnchor() || !anchor.charFormat().fontUnderline()) return false;
+                const auto text = anchor.charFormat().foreground().color();
+                const auto surface = ui->linksBrowser->viewport()->grab().toImage().pixelColor(0,0);
+                return contrast(text, surface) >= 4.5;
+            };
+            QTRY_VERIFY(readableLink()); // Theme changes must update existing metadata without another setTrack.
+            QCOMPARE(ui->themeButton->popupMode(),QToolButton::MenuButtonPopup);
+            QStyleOptionToolButton option; option.initFrom(ui->themeButton);
+            option.features=QStyleOptionToolButton::MenuButtonPopup|QStyleOptionToolButton::HasMenu;
+            option.subControls=QStyle::SC_ToolButton|QStyle::SC_ToolButtonMenu;
+            const auto arrow=ui->themeButton->style()->subControlRect(QStyle::CC_ToolButton,&option,QStyle::SC_ToolButtonMenu,ui->themeButton);
+            QVERIFY(arrow.width()>=8);
+            // Check visible pixels: QSS centers the icon on the button and overlays the separate menu area.
+            const auto face=option.rect;
+            const auto original=ui->themeButton->icon(); QPixmap marker(QSize(22,22)*window.devicePixelRatioF());
+            marker.setDevicePixelRatio(window.devicePixelRatioF()); marker.fill(Qt::magenta);
+            ui->themeButton->setIcon(QIcon(marker));
+            const auto rendered=ui->themeButton->grab().toImage(); QRect glyph;
+            for(int y=0;y<rendered.height();++y) for(int x=0;x<rendered.width();++x)
+                if(rendered.pixelColor(x,y)==QColor(Qt::magenta)) glyph=glyph.united(QRect(x,y,1,1));
+            QVERIFY(!glyph.isEmpty());
+            const auto logicalCenter=QPointF(glyph.center())/rendered.devicePixelRatio();
+            QVERIFY2(glyph.right()/rendered.devicePixelRatio()<arrow.left(),"Icon overlaps the menu arrow area");
+            QVERIFY2(qAbs(logicalCenter.x()-face.center().x())<=1.5,qPrintable(QString("Icon center %1, face %2").arg(logicalCenter.x()).arg(face.center().x())));
+            QVERIFY(qAbs(logicalCenter.y()-face.center().y())<=1.5);
+            ui->themeButton->setIcon(original);
+            if(width==720){
+                auto *menu=ui->themeButton->menu();QVERIFY(menu);QCOMPARE(menu->actions().size(),4);
+                QSignalSpy opened(menu,&QMenu::aboutToShow);
+                for(const auto point:{QPoint(3,ui->themeButton->height()/2),arrow.center()}){
+                    QTimer::singleShot(0,menu,&QMenu::close);
+                    QTest::mouseClick(ui->themeButton,Qt::LeftButton,Qt::NoModifier,point);
+                }
+                QCOMPARE(opened.size(),2); // Main face and arrow both retain access to the same menu.
+            }
+            saveAppearance(window,"now-playing-"+QString::number(int(type))+"-"+QString::number(width)+"-"+QString::number(scale));
+        }
+    }
+    QCOMPARE(http.requestCount("/art.png"),1);
+    QCOMPARE(playback.state(),PlaybackController::State::Idle); QCOMPARE(audio.attempts.size(),0);
+}
+
+void TuneScapeTests::testAlbumSelectionPolicy_data()
+{
+    QTest::addColumn<QString>("scenario");
+    for(const auto *scenario:{"unique", "studio-versus-live", "explicit-live", "named-remix", "remaster",
+        "unicode-artist", "bonnie-shared-album", "shared-reversed", "different-albums", "two-studio-recordings",
+        "truncated-search", "album-versus-compilation", "album-reissues", "two-original-albums", "cover-missing", "wrong-version", "video"})
+        QTest::newRow(scenario)<<QString(scenario);
+}
+
+void TuneScapeTests::testAlbumSelectionPolicy()
+{
+    QFETCH(QString,scenario); AppearanceGuard guard; TestHttpServer http; QVERIFY(http.listen());
+    auto resolver=metadataResolver(http); QMainWindow window; Ui::MainWindow ui; ui.setupUi(&window); IconLoader images;
+    TrackView view(&ui,nullptr,&images);
+    connect(resolver.get(),&music_data::ResolverService::trackReady,&view,&TrackView::setTrack);
+    connect(resolver.get(),&music_data::ResolverService::cleared,&view,&TrackView::clear);
+    music_data::Track latest; connect(resolver.get(),&music_data::ResolverService::trackReady,this,[&](const auto &t){latest=t;});
+    const QString groupId="00000000-0000-0000-0000-000000000020", otherId="00000000-0000-0000-0000-000000000021";
+    const QString secondRecording="00000000-0000-0000-0000-000000000022";
+    QString performer="ABBA", title="Dancing Queen", inputTitle=title, album="Arrival";
+    const bool shared=scenario=="bonnie-shared-album"||scenario=="shared-reversed";
+    if(shared){performer="Bonnie Tyler";title="Holding Out for a Hero";inputTitle=title;album="Shared album fixture";}
+    if(scenario=="unicode-artist"){performer=QString::fromUtf8("a\xe2\x80\x90ha");title="Take On Me";inputTitle=title;album="Hunting High and Low";}
+    QJsonObject group{{"id",groupId},{"title",album},{"primary-type","Album"},{"secondary-types",QJsonArray{}}};
+    QJsonObject release{{"id",ReleaseId},{"title",album},{"date","1985"},{"status","Official"},{"release-group",group}};
+    auto main=recording(title); main["artist-credit"]=QJsonArray{QJsonObject{{"name",performer},{"artist",QJsonObject{{"id",ArtistId},{"name",performer}}}}};
+    main["releases"]=QJsonArray{release}; auto alternative=main; alternative["id"]=secondRecording;
+    QJsonArray results{main}; auto lookup=main;
+    if(scenario=="studio-versus-live"||scenario=="explicit-live") {
+        alternative["disambiguation"]="live, 1979: London"; results=QJsonArray{alternative,main};
+        if(scenario=="explicit-live"){inputTitle+=" (Live)";lookup=alternative;}
+    }
+    if(scenario=="named-remix") {
+        inputTitle+=" (Club remix)"; alternative["disambiguation"]="Club remix"; results=QJsonArray{main,alternative};lookup=alternative;
+    }
+    if(scenario=="remaster") inputTitle+=" (2011 Remaster)";
+    if(shared||scenario=="two-studio-recordings"||scenario=="different-albums"||scenario=="truncated-search") {
+        if(scenario=="two-studio-recordings") {main["releases"]=QJsonArray{};alternative["releases"]=QJsonArray{};}
+        if(scenario=="different-albums") {auto other=release;auto g=group;g["id"]=otherId;g["title"]="Other album";other["release-group"]=g;alternative["releases"]=QJsonArray{other};}
+        results=scenario=="shared-reversed"?QJsonArray{alternative,main}:QJsonArray{main,alternative};
+    }
+    const bool multiRelease=scenario=="album-versus-compilation"||scenario=="album-reissues"||scenario=="two-original-albums";
+    if(multiRelease){
+        auto other=release;other["id"]=otherId;other["date"]="2020";
+        if(scenario!="album-reissues") {auto g=group;g["id"]=otherId;g["title"]="Other album";
+            if(scenario=="album-versus-compilation") g["secondary-types"]=QJsonArray{"Compilation"};
+            other["release-group"]=g;}
+        lookup["releases"]=QJsonArray{other,release};
+    }
+    if(scenario=="wrong-version"){alternative["disambiguation"]="live";results=QJsonArray{alternative};}
+    if(scenario=="video"){main["video"]=true;results=QJsonArray{main};}
+    QList<qint64> starts; QElapsedTimer clock;clock.start();int lookups=0,covers=0;
+    http.onRequest=[&](QTcpSocket *socket,const QByteArray &target){
+        const auto path=QUrl::fromEncoded(target).path();QJsonObject json;QByteArray status="200 OK";
+        if(path.startsWith("/mb/"))starts.append(clock.elapsed());
+        if(path=="/mb/recording") json={{"recordings",results},{"count",scenario=="truncated-search"?10:results.size()},{"offset",0}};
+        else if(path.startsWith("/mb/recording/")){++lookups;QCOMPARE(path,QString("/mb/recording/")+lookup["id"].toString());json=lookup;}
+        else if(path.startsWith("/mb/artist/"))json={};
+        else if(path.startsWith("/cover/")||path.startsWith("/release-group/")){
+            ++covers;if(scenario=="cover-missing")status="404 Missing";
+            const bool groupCover=shared||multiRelease||scenario=="remaster";
+            QCOMPARE(path,groupCover?QString("/release-group/")+groupId:QString("/cover/")+ReleaseId);
+            json={{"images",QJsonArray{QJsonObject{{"front",true},{"approved",true},{"image",http.url("/cover.png").toString()}}}}};
+        }else if(path=="/cover.png"){
+            const auto png=imageFixture({80,40},Qt::blue);http.respond(socket,png,png.size(),"200 OK","image/png");socket->disconnectFromHost();return;
+        }else{QFAIL("Unexpected request");}
+        const auto bytes=jsonBytes(json);http.respond(socket,bytes,bytes.size(),status,"application/json");socket->disconnectFromHost();
+    };
+    const auto input=(scenario=="unicode-artist"?QString("a-ha"):performer)+" - "+inputTitle;
+    resolver->resolveTrack(input);
+    using M=music_data::Track::MetadataState;using C=music_data::Track::CoverState;
+    const bool ambiguous=scenario=="different-albums"||scenario=="two-studio-recordings"||scenario=="truncated-search";
+    const bool noMatch=scenario=="wrong-version"||scenario=="video";
+    if(ambiguous||noMatch){
+        QTRY_COMPARE(latest.metadataState,noMatch?M::NoMatch:M::Ambiguous);
+        QCOMPARE(lookups,0);QCOMPARE(covers,0);QVERIFY(latest.album.isEmpty());QVERIFY(latest.coverUrl.isEmpty());
+    }else if(scenario=="two-original-albums"){
+        QTRY_COMPARE(latest.coverState,C::AmbiguousRelease);QCOMPARE(lookups,1);QCOMPARE(covers,0);QVERIFY(latest.album.isEmpty());
+    }else{
+        QTRY_COMPARE(latest.coverState,scenario=="cover-missing"?C::Unavailable:C::Available);
+        QCOMPARE(latest.metadataState,shared?M::Ambiguous:M::Matched);QCOMPARE(latest.album,album);QCOMPARE(ui.album->text(),album);
+        QCOMPARE(lookups,shared?0:1);QCOMPARE(covers,1);
+        if(shared||multiRelease||scenario=="remaster"){QCOMPARE(latest.releaseGroupId,groupId);QVERIFY(latest.releaseId.isEmpty());QVERIFY(latest.releaseDate.isEmpty());}
+        if(shared){QVERIFY(latest.recordingId.isEmpty());QVERIFY(ui.description->toPlainText().contains("version is unknown"));}
+        if(scenario=="cover-missing"){QCOMPARE(http.requestCount("/cover.png"),0);QVERIFY(latest.coverUrl.isEmpty());}
+        else QTRY_COMPARE(ui.cover->pixmap().toImage().pixelColor(0,0),QColor(Qt::blue));
+        QTRY_COMPARE(http.activeConnections(),0);
+        const auto cold=http.requestCount();resolver->cancel();resolver->resolveTrack(input);
+        QTRY_COMPARE(latest.coverState,scenario=="cover-missing"?C::Unavailable:C::Available);
+        if(scenario!="cover-missing")QTRY_COMPARE(ui.cover->pixmap().toImage().pixelColor(0,0),QColor(Qt::blue));
+        QCOMPARE(http.requestCount(),cold); // Search, lookup, CAA (including 404) and image caches survive cancellation.
+    }
+    for(int i=1;i<starts.size();++i)QVERIFY(starts[i]-starts[i-1]>=900);
+    resolver->cancel();QVERIFY(ui.title->text().isEmpty());QTRY_COMPARE(http.activeConnections(),0);
 }
 
 QTEST_MAIN(TuneScapeTests)

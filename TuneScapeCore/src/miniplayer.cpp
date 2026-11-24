@@ -1,5 +1,6 @@
 #include "include/miniplayer.h"
 #include "include/WindowPresentation.h"
+#include "include/theme.h"
 #include <QCloseEvent>
 #include <QGuiApplication>
 #include <QScreen>
@@ -11,7 +12,9 @@ miniplayer::miniplayer()
     mui.setupUi(this);
     mui.stayTop->setAutoExclusive(false);
     connect(mui.stayTop, &QRadioButton::clicked, this, &miniplayer::stayOnTop);
-    setStyleSheet(":/src/theme/Combinear.qss");
+    // Top-level widgets inherit the application's current Theme, including later changes.
+    mui.play->setIcon(Theme::monochromeIcon(":/images/img/play30.png"));
+    mui.maxWindow->setIcon(Theme::monochromeIcon(":/images/img/fullscreen30.png"));
     for (auto *screen : QGuiApplication::screens())
         watchScreen(screen);
     connect(qGuiApp, &QGuiApplication::screenAdded, this, [this](QScreen *screen) {
