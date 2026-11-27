@@ -63,6 +63,7 @@ MainWindow::MainWindow(Theme &theme, QWidget *parent, RadioBrowserApi *catalog, 
     m_resolverService = new music_data::ResolverService(new music_data::MusicBrainzClient,
                                                         new music_data::CoverArtClient,
                                                         new music_data::ExternalLinksClient, this);
+    trackView->setResolver(m_resolverService);
     ui->license->hide();
 
     connect(ui->infoApp, &QPushButton::clicked, this, &MainWindow::info);

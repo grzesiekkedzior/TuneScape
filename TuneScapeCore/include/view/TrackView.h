@@ -5,13 +5,16 @@
 #include <QLabel>
 #include <QTextBrowser>
 namespace Ui { class MainWindow; }
-namespace music_data { struct Track; }
+namespace music_data { struct Track; class ResolverService; }
+class QPushButton;
+class AlbumSelectionDialog;
 class TrackView : public QObject
 {
     Q_OBJECT
 public:
     explicit TrackView(Ui::MainWindow *ui, QObject *parent = nullptr, IconLoader *images = nullptr);
     ~TrackView() override;
+    void setResolver(music_data::ResolverService *resolver);
 public slots:
     void setTrack(const music_data::Track &track);
     void clear();
@@ -22,6 +25,7 @@ private:
     void renderLinks();
     void renderDescription();
     void fitTextBrowsers();
+    void openAlbumSelection();
     QPointer<QLabel> m_cover, m_title, m_artist, m_album, m_year;
     QPointer<QTextBrowser> m_links, m_description;
     QPointer<IconLoader> m_images;
@@ -31,5 +35,8 @@ private:
     QPixmap m_coverImage;
     QString m_coverUrl, m_imageMessage;
     music_data::Track m_track;
+    QPointer<music_data::ResolverService> m_resolver;
+    QPointer<QPushButton> m_chooseAlbum;
+    QPointer<AlbumSelectionDialog> m_albumDialog;
 };
 #endif

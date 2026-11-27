@@ -10,6 +10,10 @@ void CoverArtClient::getReleaseGroupCover(const QString &mbid, quint64 token)
 {
     request(m_base.resolved(QUrl("../release-group/" + QString::fromLatin1(QUrl::toPercentEncoding(mbid)))), token);
 }
+void CoverArtClient::previewGroup(const QString &mbid, QObject *receiver, quint64 token, JsonRequestQueue::Completion completion)
+{
+    m_requests.request(m_base.resolved(QUrl("../release-group/" + QString::fromLatin1(QUrl::toPercentEncoding(mbid)))), receiver, token, std::move(completion));
+}
 void CoverArtClient::request(const QUrl &url, quint64 token)
 {
     m_requests.request(url, this, token, [this](auto id, const auto &result) {

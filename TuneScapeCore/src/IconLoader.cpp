@@ -141,6 +141,7 @@ void IconLoader::start(const QUrl &url, Pending &job)
 {
     job.active = true;
     ++m_active;
+    job.elapsed.start();
     auto *reply = m_network.get(QNetworkRequest(url));
     job.reply = reply;
     reply->setReadBufferSize(MaxDownloadBytes + 1);
@@ -148,8 +149,10 @@ void IconLoader::start(const QUrl &url, Pending &job)
     connect(reply, &QNetworkReply::finished, this, [this, url, reply] { downloaded(url, reply); });
     QTimer::singleShot(m_timeoutMs, reply, [this, url, reply] {
         const auto it = m_pending.constFind(url);
-        if (it != m_pending.cend() && it->reply == reply)
+        if (it != m_pending.cend() && it->reply == reply) {
+            reply->setProperty("iconStopReason", "timeout");
             finish(url, {}, true);
+        }
     });
     if (reply->isFinished())
         downloaded(url, reply);
@@ -161,6 +164,7 @@ bool IconLoader::read(const QUrl &url, QNetworkReply *reply)
     if (it == m_pending.end() || it->reply != reply)
         return false;
     if (reply->bytesAvailable() > MaxDownloadBytes - it->bytes.size()) {
+        reply->setProperty("iconStopReason", "size-limit");
         finish(url, {}, true);
         return false;
     }
@@ -237,7 +241,17 @@ void IconLoader::releaseReply(Pending &job)
     if (!reply)
         return;
     disconnect(reply, nullptr, this, nullptr);
-    if (!reply->isFinished())
+    const bool cancelled = !reply->isFinished();
+    if (cancelled)
         reply->abort();
+    const QJsonObject event{{"phase","image-http"},{"url",reply->request().url().toString(QUrl::FullyEncoded)},
+        {"finalUrl",reply->url().toString(QUrl::FullyEncoded)},
+        {"userAgent",QString::fromLatin1(reply->request().rawHeader("User-Agent"))},
+        {"http",reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt()},
+        {"networkError",int(reply->error())},{"error",reply->error()==QNetworkReply::NoError?QString():reply->errorString()},
+        {"elapsedMs",job.elapsed.elapsed()},{"bytes",job.bytes.size()},
+        {"cancelled",cancelled},{"stopReason",reply->property("iconStopReason").toString()}};
+    // Observers must not reenter the pending-job mutation above.
+    QTimer::singleShot(0,this,[this,event]{emit diagnostic(event);});
     reply->deleteLater();
 }

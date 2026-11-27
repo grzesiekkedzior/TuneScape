@@ -1,9 +1,11 @@
 #include "include/music_data/clients/JsonRequestQueue.h"
 #include <QDateTime>
 #include <QJsonDocument>
+#include <QJsonArray>
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QUrlQuery>
+#include <QSslConfiguration>
 #include <climits>
 
 using namespace music_data;
@@ -17,6 +19,11 @@ JsonRequestQueue::JsonRequestQueue(int spacingMs, int timeoutMs, QObject *parent
 }
 
 JsonRequestQueue::~JsonRequestQueue() { cancel(); }
+
+qint64 JsonRequestQueue::backoffRemainingMs() const
+{
+    return qMax(qint64(0), m_blockedUntil - m_clock.elapsed());
+}
 
 QUrl JsonRequestQueue::withQuery(QUrl url, const QList<QPair<QString, QString>> &items)
 {
@@ -36,9 +43,13 @@ void JsonRequestQueue::request(const QUrl &url, QObject *receiver, quint64 token
         if (cached->expires > m_clock.elapsed()) {
             const auto epoch = m_epoch;
             const auto result = cached->result;
-            QTimer::singleShot(0, this, [this, epoch, target = QPointer<QObject>(receiver), token, completion, result] {
-                if (epoch == m_epoch && target)
+            QTimer::singleShot(0, this, [this, epoch, target = QPointer<QObject>(receiver), token, completion, result, url] {
+                if (epoch == m_epoch && target) {
+                    emit diagnostic(token,{{"phase","cache"},{"url",url.toString(QUrl::FullyEncoded)},
+                        {"http",result.status},{"networkError",result.networkError},{"error",result.error}},{});
+                    if(epoch!=m_epoch||!target)return;
                     completion(token, result);
+                }
             });
             return;
         }
@@ -62,6 +73,7 @@ void JsonRequestQueue::cancel()
 {
     ++m_epoch;
     m_timer.stop();
+    const auto cancelled=m_jobs;
     m_jobs.clear();
     m_waiting.clear();
     auto *reply = m_reply.data();
@@ -72,6 +84,9 @@ void JsonRequestQueue::cancel()
         reply->abort();
         reply->deleteLater();
     }
+    for(auto job=cancelled.cbegin();job!=cancelled.cend();++job)
+        for(const auto &subscriber:job.value())if(subscriber.receiver)
+            emit diagnostic(subscriber.token,{{"phase","cancelled"},{"url",job.key().toString(QUrl::FullyEncoded)}},{});
 }
 
 void JsonRequestQueue::pump()
@@ -85,11 +100,16 @@ void JsonRequestQueue::pump()
     }
     const auto url = m_waiting.dequeue();
     QNetworkRequest request(url);
-    request.setRawHeader("User-Agent", "TuneScape/6.0 (https://github.com/grzesiekkedzior/TuneScape; grzesiekkedzior@gmail.com)");
+    request.setRawHeader("User-Agent", "TuneScape/6.0 (https://github.com/grzesiekkedzior/TuneScape)");
     request.setRawHeader("Accept", "application/json");
     m_lastStart = m_clock.elapsed();
+    const auto started=m_lastStart;
     auto *reply = m_network.get(request);
     m_reply = reply;
+    connect(reply,&QNetworkReply::redirected,reply,[reply](const QUrl &target){
+        auto redirects=reply->property("metadataRedirects").toStringList();redirects.append(target.toString(QUrl::FullyEncoded));
+        reply->setProperty("metadataRedirects",redirects);
+    });
     m_bytes.clear();
     const auto epoch = m_epoch;
     const auto read = [this, reply] {
@@ -108,13 +128,14 @@ void JsonRequestQueue::pump()
             reply->abort();
         }
     });
-    connect(reply, &QNetworkReply::finished, this, [this, url, reply, epoch, read] {
+    connect(reply, &QNetworkReply::finished, this, [this, url, reply, epoch, read, started] {
         if (epoch != m_epoch || m_reply != reply)
             return;
         if (reply->isOpen() && !reply->property("metadataTooLarge").toBool())
             read();
         Result result;
         result.status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        result.networkError=int(reply->error());
         if (reply->error() == QNetworkReply::NoError && result.status == 200) {
             QJsonParseError error;
             const auto doc = QJsonDocument::fromJson(m_bytes, &error);
@@ -131,22 +152,43 @@ void JsonRequestQueue::pump()
         if (result.status == 429 || result.status == 503) {
             const auto retry = reply->rawHeader("Retry-After");
             bool number = false;
-            auto seconds = retry.toLongLong(&number);
-            if (!number)
-                seconds = QDateTime::currentDateTimeUtc().secsTo(QDateTime::fromString(QString::fromLatin1(retry), Qt::RFC2822Date));
-            ttl = qMax(ttl, qBound(qint64(0), seconds, qint64(86400)) * 1000);
+            const auto seconds = retry.toLongLong(&number);
+            qint64 retryMs = qBound(qint64(0), seconds, qint64(86400)) * 1000;
+            if (!number) {
+                auto date = QString::fromLatin1(retry).trimmed();
+                // IMF-fixdate uses GMT; Qt's RFC2822 parser requires a numeric zone.
+                if (date.endsWith(" GMT", Qt::CaseInsensitive)) { date.chop(4); date += " +0000"; }
+                const auto target = QDateTime::fromString(date, Qt::RFC2822Date);
+                retryMs = qBound(qint64(0), QDateTime::currentDateTimeUtc().msecsTo(target), qint64(86400000));
+            }
+            ttl = qMax(ttl, retryMs); // Milliseconds avoid starting before an absolute Retry-After date.
             m_blockedUntil = qMax(m_blockedUntil, m_clock.elapsed() + ttl);
         }
         const auto subscribers = m_jobs.take(url);
+        const auto body=m_bytes;
+        QJsonObject event{{"phase","http"},{"url",url.toString(QUrl::FullyEncoded)},
+            {"finalUrl",reply->url().toString(QUrl::FullyEncoded)},
+            {"userAgent",QString::fromLatin1(reply->request().rawHeader("User-Agent"))},
+            {"http",result.status},{"networkError",result.networkError},{"error",result.error},
+            {"elapsedMs",m_clock.elapsed()-started},{"bytes",body.size()},
+            {"retryAfter",QString::fromLatin1(reply->rawHeader("Retry-After"))},
+            {"redirects",QJsonArray::fromStringList(reply->property("metadataRedirects").toStringList())},
+            {"tlsProtocol",int(reply->sslConfiguration().sessionProtocol())},
+            {"timedOut",reply->property("metadataTimeout").toBool()},{"tooLarge",reply->property("metadataTooLarge").toBool()},
+            {"backoffMs",qMax(qint64(0),m_blockedUntil-m_clock.elapsed())}};
         m_cache.insert(url, new Cached{result, m_clock.elapsed() + ttl}, int(m_bytes.size() + url.toEncoded().size() + 512));
+        event["cacheCost"]=m_cache.totalCost();event["cacheLimit"]=m_cache.maxCost();event["pendingJobs"]=m_jobs.size();
         m_reply.clear();
         m_bytes.clear();
         reply->deleteLater();
+        // One observation per actual reply, even when several subscribers share its URL.
+        emit diagnostic(subscribers.isEmpty()?0:subscribers.first().token,event,body);
         for (const auto &subscriber : subscribers) {
             if (epoch != m_epoch)
                 break;
-            if (subscriber.receiver)
+            if (subscriber.receiver) {
                 subscriber.completion(subscriber.token, result);
+            }
         }
         pump();
     });

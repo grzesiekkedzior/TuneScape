@@ -1,6 +1,8 @@
 #include "include/view/TrackView.h"
 #include "include/music_data/models/Track.h"
 #include "ui_mainwindow.h"
+#include "include/view/AlbumSelectionDialog.h"
+#include <QPushButton>
 #include <QEvent>
 #include <QIcon>
 #include <QTextDocument>
@@ -27,10 +29,28 @@ TrackView::TrackView(Ui::MainWindow *ui, QObject *parent, IconLoader *images)
     ui->splitter_2->setChildrenCollapsible(false);
     ui->splitter_2->setStretchFactor(1, 1);
     m_links->setOpenExternalLinks(true);
+    m_chooseAlbum=new QPushButton(tr("Wybierz album\xe2\x80\xa6"),ui->musicTab);
+    m_chooseAlbum->setObjectName("chooseAlbumButton");m_chooseAlbum->setMaximumWidth(220);
+    ui->verticalLayout_12->addWidget(m_chooseAlbum,0,Qt::AlignLeft);
+    connect(m_chooseAlbum,&QPushButton::clicked,this,&TrackView::openAlbumSelection);
     connect(m_cover, &QObject::destroyed, this, [this] { cancelCover(); });
     clear();
 }
-TrackView::~TrackView() { cancelCover(); }
+TrackView::~TrackView() { if(m_albumDialog)m_albumDialog->close();cancelCover(); }
+void TrackView::setResolver(music_data::ResolverService *resolver)
+{
+    if(m_albumDialog)m_albumDialog->close();
+    m_resolver=resolver;
+}
+void TrackView::openAlbumSelection()
+{
+    if(!m_resolver||!m_track.isValid())return;
+    if(m_albumDialog){m_albumDialog->show();m_albumDialog->raise();return;}
+    m_albumDialog=new AlbumSelectionDialog(m_resolver,m_images,m_track,m_cover->window());
+    auto *dialog=m_albumDialog.data();
+    connect(dialog,&QDialog::finished,this,[this,dialog]{if(m_albumDialog==dialog)m_albumDialog=nullptr;});
+    m_albumDialog->open();
+}
 void TrackView::cancelCover()
 {
     ++m_generation;
@@ -42,6 +62,9 @@ void TrackView::setTrack(const music_data::Track &track)
     if (!track.isValid()) { clear(); return; }
     if (!m_cover || !m_title || !m_artist || !m_album || !m_year || !m_links || !m_description) return;
     m_track = track;
+    if(m_chooseAlbum)m_chooseAlbum->setText(track.savedAlbumChoice&&track.albumCandidates.isEmpty()?tr("Reset album choice\xe2\x80\xa6"):tr("Wybierz album\xe2\x80\xa6"));
+    if(m_chooseAlbum)m_chooseAlbum->setVisible(m_resolver && (track.savedAlbumChoice || (track.albumOrigin==music_data::Track::AlbumOrigin::None&&!track.albumCandidates.isEmpty())));
+    if(m_albumDialog)m_albumDialog->updateCandidates(track);
     m_title->setText(track.title);
     m_artist->setText(track.artist);
     m_album->setText(track.album);
@@ -78,6 +101,7 @@ void TrackView::clear()
 {
     cancelCover();
     m_track = {};
+    if(m_chooseAlbum)m_chooseAlbum->hide();
     m_coverUrl.clear();
     m_imageMessage.clear();
     m_coverImage = m_defaultCover;
@@ -130,7 +154,10 @@ void TrackView::renderDescription()
             : tr("Several recordings match. Showing only their shared album; the recording version is unknown.");
         break;
     case music_data::Track::MetadataState::RequestError: status = tr("Metadata service unavailable. Showing stream metadata."); break;
+    case music_data::Track::MetadataState::NoResults: status = tr("MusicBrainz returned no recordings. Showing stream metadata."); break;
+    case music_data::Track::MetadataState::Incomplete: status = tr("The limited search is incomplete. No reliable recording has been selected."); break;
     }
+    if(m_track.albumOrigin==music_data::Track::AlbumOrigin::User)status=tr("Album selected by you. The broadcast edition has not been identified.");
     QString cover;
     switch (m_track.coverState) {
     case music_data::Track::CoverState::None: break;
@@ -143,8 +170,11 @@ void TrackView::renderDescription()
     }
     if (!m_imageMessage.isEmpty()) cover = m_imageMessage;
     QString html = "<p>" + status.toHtmlEscaped() + "</p>";
+    if(m_track.albumOrigin==music_data::Track::AlbumOrigin::Automatic)html+="<p>"+tr("Album matched automatically.").toHtmlEscaped()+"</p>";
+    if(m_track.albumOrigin==music_data::Track::AlbumOrigin::Shared)html+="<p>"+tr("Album shared by compatible recordings.").toHtmlEscaped()+"</p>";
+    if(!m_track.choiceError.isEmpty())html+="<p>"+m_track.choiceError.toHtmlEscaped()+"</p>";
     if (!cover.isEmpty()) html += "<p>" + cover.toHtmlEscaped() + "</p>";
-    if (!m_track.releaseGroupId.isEmpty()) html += "<p>" + tr("Album associated with the matching recordings; the exact edition is unknown. Artwork represents the album group.").toHtmlEscaped() + "</p>";
+    if (!m_track.releaseGroupId.isEmpty()&&m_track.releaseId.isEmpty()) html += "<p>" + tr("Album associated with the matching recordings; the exact edition is unknown. Artwork represents the album group.").toHtmlEscaped() + "</p>";
     for (auto it = m_track.details.cbegin(); it != m_track.details.cend(); ++it)
         html += "<b>" + it.key().toHtmlEscaped() + ":</b> " + it.value().toHtmlEscaped() + "<br>";
     m_description->setHtml(html);

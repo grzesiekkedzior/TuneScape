@@ -9,6 +9,7 @@ public:
     explicit CoverArtClient(QObject *parent = nullptr, QUrl base = QUrl("https://coverartarchive.org/release/"), int timeoutMs = 8000);
     void getCover(const QString &mbid, quint64 token = 0);
     void getReleaseGroupCover(const QString &mbid, quint64 token = 0);
+    void previewGroup(const QString &mbid, QObject *receiver, quint64 token, JsonRequestQueue::Completion completion);
     void cancel() { m_requests.cancel(); }
 signals:
     void coverFinished(quint64 token, const QJsonObject &json);

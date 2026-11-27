@@ -7,10 +7,20 @@
 
 namespace music_data {
 
+struct AlbumCandidate
+{
+    QString id, title, artist, year, type, version;
+    int priority=0; // Display order only; never evidence of a broadcast match.
+    bool operator==(const AlbumCandidate &other) const {
+        return id==other.id && title==other.title && artist==other.artist && year==other.year && type==other.type && version==other.version && priority==other.priority;
+    }
+};
+
 struct Track
 {
-    enum class MetadataState { Searching, Matched, NoMatch, Ambiguous, RequestError };
+    enum class MetadataState { Searching, Matched, NoMatch, Ambiguous, RequestError, NoResults, Incomplete };
     enum class CoverState { None, Pending, Available, NoRelease, AmbiguousRelease, Unavailable, RequestError };
+    enum class AlbumOrigin { None, Automatic, Shared, User };
     QString artist;
     QString title;
     QString album;
@@ -26,6 +36,11 @@ struct Track
     QString metadataError;
     QString coverError;
     int coverHttpStatus = 0;
+    QList<AlbumCandidate> albumCandidates;
+    AlbumOrigin albumOrigin = AlbumOrigin::None;
+    bool candidatesLoading = false;
+    bool savedAlbumChoice = false;
+    QString choiceError;
 
     bool isValid() const { return !title.trimmed().isEmpty(); }
 };

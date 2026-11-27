@@ -3,8 +3,10 @@
 
 #include <QCache>
 #include <QDeadlineTimer>
+#include <QElapsedTimer>
 #include <QHash>
 #include <QImage>
+#include <QJsonObject>
 #include <QNetworkAccessManager>
 #include <QPixmap>
 #include <QPointer>
@@ -18,6 +20,7 @@ class QNetworkReply;
 
 class IconLoader : public QObject
 {
+    Q_OBJECT
 public:
     using RequestId = quint64;
     using Completion = std::function<void(RequestId, const QPixmap &)>;
@@ -30,6 +33,10 @@ public:
     RequestId request(const QUrl &url, const QSize &size, qreal dpr,
                       QObject *receiver, Completion completion, Priority priority = Priority::Visible);
     void cancel(RequestId id);
+
+signals:
+    // Opt-in transport observation; delivered asynchronously, without retaining image bytes.
+    void diagnostic(const QJsonObject &event);
 
 private:
     struct Subscriber {
@@ -44,6 +51,7 @@ private:
         QHash<RequestId, Subscriber> subscribers;
         QPointer<QNetworkReply> reply;
         QByteArray bytes;
+        QElapsedTimer elapsed;
         bool active = false;
     };
 

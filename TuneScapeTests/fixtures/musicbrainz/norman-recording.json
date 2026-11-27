@@ -1,0 +1,121 @@
+{
+  "id": "f05d2073-c9b5-41a0-b1e9-497e7f60354c",
+  "title": "L.A. Chill",
+  "video": false,
+  "disambiguation": "",
+  "length": 248026,
+  "artist-credit": [
+    {
+      "name": "Norman Brown",
+      "joinphrase": "",
+      "artist": {
+        "id": "92fe3bef-fa69-4595-96ed-6d485f5546ea",
+        "name": "Norman Brown"
+      }
+    }
+  ],
+  "releases": [
+    {
+      "id": "da7e7845-dfb9-49cb-8d71-c494ef487f9d",
+      "title": "Let's Get Away",
+      "status": "Official",
+      "country": "JP",
+      "date": "2022-03-25",
+      "artist-credit": [
+        {
+          "name": "Norman Brown",
+          "joinphrase": "",
+          "artist": {
+            "id": "92fe3bef-fa69-4595-96ed-6d485f5546ea",
+            "name": "Norman Brown"
+          }
+        }
+      ],
+      "release-group": {
+        "id": "ae259dbd-b97f-4085-9983-be735184f53d",
+        "title": "Let’s Get Away",
+        "primary-type": "Album",
+        "secondary-types": [],
+        "first-release-date": "2022-03-25",
+        "artist-credit": [
+          {
+            "name": "Norman Brown",
+            "joinphrase": "",
+            "artist": {
+              "id": "92fe3bef-fa69-4595-96ed-6d485f5546ea",
+              "name": "Norman Brown"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "a85b65ce-3dc2-483a-8190-6920e81fb28c",
+      "title": "Let’s Get Away",
+      "status": "Official",
+      "country": "AF",
+      "date": "2022-03-25",
+      "artist-credit": [
+        {
+          "name": "Norman Brown",
+          "joinphrase": "",
+          "artist": {
+            "id": "92fe3bef-fa69-4595-96ed-6d485f5546ea",
+            "name": "Norman Brown"
+          }
+        }
+      ],
+      "release-group": {
+        "id": "ae259dbd-b97f-4085-9983-be735184f53d",
+        "title": "Let’s Get Away",
+        "primary-type": "Album",
+        "secondary-types": [],
+        "first-release-date": "2022-03-25",
+        "artist-credit": [
+          {
+            "name": "Norman Brown",
+            "joinphrase": "",
+            "artist": {
+              "id": "92fe3bef-fa69-4595-96ed-6d485f5546ea",
+              "name": "Norman Brown"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "bbf39dcc-6815-4996-b7d4-b7f66eb642f7",
+      "title": "Let’s Get Away",
+      "status": "Official",
+      "country": "US",
+      "date": "2022",
+      "artist-credit": [
+        {
+          "name": "Norman Brown",
+          "joinphrase": "",
+          "artist": {
+            "id": "92fe3bef-fa69-4595-96ed-6d485f5546ea",
+            "name": "Norman Brown"
+          }
+        }
+      ],
+      "release-group": {
+        "id": "ae259dbd-b97f-4085-9983-be735184f53d",
+        "title": "Let’s Get Away",
+        "primary-type": "Album",
+        "secondary-types": [],
+        "first-release-date": "2022-03-25",
+        "artist-credit": [
+          {
+            "name": "Norman Brown",
+            "joinphrase": "",
+            "artist": {
+              "id": "92fe3bef-fa69-4595-96ed-6d485f5546ea",
+              "name": "Norman Brown"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

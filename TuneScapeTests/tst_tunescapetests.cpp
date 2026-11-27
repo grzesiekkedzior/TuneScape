@@ -13,6 +13,7 @@
 #include <QProcess>
 #include <QStandardItemModel>
 #include <QTableView>
+#include <QTableWidget>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
@@ -28,6 +29,11 @@
 #include <QStandardPaths>
 #include <QStyleOptionButton>
 #include <QStyleOptionToolButton>
+#include <QStyleOptionViewItem>
+#include <QStyledItemDelegate>
+#include <QHeaderView>
+#include <QLineEdit>
+#include <QSslSocket>
 #include <QToolButton>
 #include <cmath>
 #include "ui_mainwindow.h"
@@ -38,6 +44,8 @@
 #include "include/music_data/models/Track.h"
 #include "include/music_data/services/ResolverService.h"
 #include "include/view/TrackView.h"
+#include "include/view/AlbumSelectionDialog.h"
+#include "include/music_data/services/AlbumChoiceStore.h"
 #include "include/RadioBrowserApi.h"
 #include "include/miniplayer.h"
 #include "include/radioexplorer.h"
@@ -314,6 +322,28 @@ class TuneScapeTests : public QObject
     Q_OBJECT
 
 private slots:
+    void testNormanMetadata_data();
+    void testNormanMetadata();
+    void testMetadataNetworkTrace();
+    void testMetadataTransientRecovery();
+    void testLiveMusicBrainzDiagnostics();
+    void testLiveIcyDiagnostics();
+    void testResolverListeningSession();
+    void testIcyTrackFormats_data();
+    void testIcyTrackFormats();
+    void testMetadataRetryAfter_data();
+    void testMetadataRetryAfter();
+    void testMetadataRedirect();
+    void testMusicBrainzSearchVariants_data();
+    void testMusicBrainzSearchVariants();
+    void testAlbumTableSelection_data();
+    void testAlbumTableSelection();
+    void testAlbumChoiceStore();
+    void testAlbumChoiceWorkflow_data();
+    void testAlbumChoiceWorkflow();
+    void testMusicBrainz905Rock_data();
+    void testMusicBrainz905Rock();
+    void testMusicBrainzPagedCancellation();
     void testNowPlayingResolution_data();
     void testNowPlayingResolution();
     void testNowPlayingIndependentEnrichment();
@@ -444,10 +474,12 @@ private:
     QTemporaryDir workingDirectory;
     QString originalWorkingDirectory;
     QNetworkProxy originalProxy;
+    bool originalTestMode=false;
 };
 
 void TuneScapeTests::initTestCase()
 {
+    originalTestMode=QStandardPaths::isTestModeEnabled();QStandardPaths::setTestModeEnabled(true);
     originalWorkingDirectory = QDir::currentPath();
     originalProxy = QNetworkProxy::applicationProxy();
     QVERIFY(workingDirectory.isValid());
@@ -457,6 +489,7 @@ void TuneScapeTests::initTestCase()
 
 void TuneScapeTests::cleanupTestCase()
 {
+    QStandardPaths::setTestModeEnabled(originalTestMode);
     QNetworkProxy::setApplicationProxy(originalProxy);
     QVERIFY(QDir::setCurrent(originalWorkingDirectory));
     if (workingDirectory.isValid())
@@ -3143,7 +3176,7 @@ void TuneScapeTests::testMetadataSessionCancellation()
     QByteArray firstTarget;
     // Derive the target using the same public URL encoder, not a private request ID.
     firstTarget = music_data::JsonRequestQueue::withQuery(http.url("/mb/recording"),
-        {{"query", "recording:\"A song\" AND artist:\"Artist\""}, {"fmt", "json"}, {"limit", "5"}}).toEncoded(QUrl::RemoveScheme | QUrl::RemoveAuthority);
+        {{"query", "recording:\"A song\" AND artist:\"Artist\" AND NOT video:true AND NOT comment:live"}, {"fmt", "json"}, {"limit", "5"}}).toEncoded(QUrl::RemoveScheme | QUrl::RemoveAuthority);
     auto *old = http.client(firstTarget); QVERIFY(old);
     audio.confirmPlaying(); playback.pause();
     QCOMPARE(old->state(), QAbstractSocket::ConnectedState);
@@ -3163,7 +3196,7 @@ void TuneScapeTests::testMetadataSessionCancellation()
     QTRY_COMPARE(http.requestCount(), 3);
     QVERIFY(lastTarget.contains("%2B"));
     const QUrlQuery query(QUrl::fromEncoded(lastTarget));
-    QCOMPARE(query.queryItemValue("query", QUrl::FullyDecoded), QString("recording:\"Song: \\\"A+B\\\"\" AND artist:\"AC/DC & Friends\""));
+    QCOMPARE(query.queryItemValue("query", QUrl::FullyDecoded), QString("recording:\"Song: \\\"A+B\\\"\" AND artist:\"AC/DC & Friends\" AND NOT video:true AND NOT comment:live"));
     QVERIFY(http.request(lastTarget).contains("User-Agent: TuneScape/6.0"));
     // Session teardown also cancels queued and active operations.
     resolver.reset();
@@ -3989,7 +4022,7 @@ void TuneScapeTests::testNowPlayingResolution()
     resolver->resolveTrack("Artist - One");
     using Metadata = music_data::Track::MetadataState; using Cover = music_data::Track::CoverState;
     if (scenario == "no-recording" || scenario == "ambiguous-recording" || scenario == "metadata-500") {
-        const auto expected = scenario == "no-recording" ? Metadata::NoMatch : scenario == "metadata-500" ? Metadata::RequestError : Metadata::Ambiguous;
+        const auto expected = scenario == "no-recording" ? Metadata::NoResults : scenario == "metadata-500" ? Metadata::RequestError : Metadata::Ambiguous;
         QTRY_VERIFY(latest.metadataState == expected);
         QVERIFY(latest.album.isEmpty()); QVERIFY(latest.coverUrl.isEmpty()); QCOMPARE(lookups,0); QCOMPARE(covers,0);
         QVERIFY(!ui.description->toPlainText().isEmpty());
@@ -4341,6 +4374,988 @@ void TuneScapeTests::testAlbumSelectionPolicy()
     }
     for(int i=1;i<starts.size();++i)QVERIFY(starts[i]-starts[i-1]>=900);
     resolver->cancel();QVERIFY(ui.title->text().isEmpty());QTRY_COMPARE(http.activeConnections(),0);
+}
+
+void TuneScapeTests::testMusicBrainz905Rock_data()
+{
+    QTest::addColumn<QString>("scenario");
+    for(const auto *row:{"page-two", "duplicate", "late-ambiguity", "empty", "filtered", "cap-empty", "cap-one",
+        "503", "second-503", "invalid-json", "invalid-schema", "memory", "deadline", "recorded-live-page", "recorded-filtered-page"})
+        QTest::newRow(row)<<QString(row);
+}
+
+void TuneScapeTests::testMusicBrainz905Rock()
+{
+    QFETCH(QString,scenario); AppearanceGuard guard; TestHttpServer http;QVERIFY(http.listen());
+    auto resolver=std::make_unique<music_data::ResolverService>(new music_data::MusicBrainzClient(nullptr,http.url("/mb/"),3000),
+        new music_data::CoverArtClient(nullptr,http.url("/cover/"),3000),new music_data::ExternalLinksClient,nullptr,scenario=="deadline"?150:10000);
+    QMainWindow window;Ui::MainWindow ui;ui.setupUi(&window);IconLoader images;TrackView view(&ui,nullptr,&images);
+    RadioBrowserApi api({http.url("/")},1500);FavoriteManager favorites;ControlledAudio audio;PlaybackController playback(audio);
+    std::unique_ptr<RadioList> list;
+    if(scenario=="page-two"){
+        list=std::make_unique<RadioList>(&ui,&favorites,&api,&playback);list->setMainWindow(&window);
+        connect(list.get(),&RadioList::trackTitleReceived,resolver.get(),&music_data::ResolverService::resolveTrack);
+        connect(&playback,&PlaybackController::sessionChanged,resolver.get(),&music_data::ResolverService::cancel);
+    }
+    connect(resolver.get(),&music_data::ResolverService::trackReady,&view,&TrackView::setTrack);
+    connect(resolver.get(),&music_data::ResolverService::cleared,&view,&TrackView::clear);
+    QList<QJsonObject> decisions,responses;music_data::Track latest;bool relationsDone=false;
+    connect(resolver->findChild<music_data::ExternalLinksClient *>(),&music_data::ExternalLinksClient::linksReady,this,[&]{relationsDone=true;});
+    connect(resolver.get(),&music_data::ResolverService::diagnostic,this,[&](auto,const auto &event){
+        if(event["phase"]=="search-decision")decisions.append(event);
+        if(event["phase"]=="search-response")responses.append(event);
+        qInfo().noquote()<<QJsonDocument(event).toJson(QJsonDocument::Compact);
+    });
+    connect(resolver.get(),&music_data::ResolverService::trackReady,this,[&](const auto &t){latest=t;});
+    auto bon=recording("Keep the Faith");bon["artist-credit"]=QJsonArray{QJsonObject{{"name","Bon Jovi"},{"artist",QJsonObject{{"id",ArtistId},{"name","Bon Jovi"}}}}};
+    QJsonArray rejected;
+    auto bad=bon;bad["id"]="not-an-mbid";rejected.append(bad);
+    bad=bon;bad["video"]=true;rejected.append(bad);
+    bad=bon;bad["artist-credit"]=QJsonArray{QJsonObject{{"name","Other artist"}}};rejected.append(bad);
+    bad=bon;bad["title"]="Wrong title";rejected.append(bad);
+    bad=bon;bad["disambiguation"]="live, 1992";rejected.append(bad);
+    // Projection of the actual HTTP 200 first page (2026-11-25, count=101): all five are live.
+    if(scenario=="recorded-live-page"){
+        rejected={};const QStringList ids={"eb7b8af9-7b2a-4adf-a272-8db1a9b89600","79a6d640-8dc3-4fc5-893c-43e54bd5f737",
+            "5c9df727-b4cd-4f9d-90a7-2d134ddb69a4","4b791657-9112-4021-bbd8-25f2c9b1a62e","7ed71e02-9a26-4394-b3da-965e4427c4ff"};
+        for(const auto &id:ids){bad=bon;bad["id"]=id;bad["disambiguation"]="live";rejected.append(bad);}
+    }
+    if(scenario=="recorded-filtered-page"){
+        rejected={};const QStringList ids={"419e8771-d99f-46de-8e53-50e7289a7b85","cdf81092-b87d-45fa-80a7-54e1bf09b8c4",
+            "a5aeb653-a16e-4d20-a45f-1fb068bfc3e2","19018a56-8ae5-4b59-a403-607f48e2e8bb","2e04353c-9b94-4d9c-a955-9e01b52d1d89"};
+        for(const auto &id:ids){bad=bon;bad["id"]=id;if(id==ids.first())bad["disambiguation"]="This Left Feels Right version";rejected.append(bad);}
+    }
+    int searches=0,lookups=0,covers=0;QList<qint64> starts;QElapsedTimer clock;clock.start();
+    http.onRequest=[&](QTcpSocket *socket,const QByteArray &target){
+        const auto url=QUrl::fromEncoded(target);const auto path=url.path();QJsonObject json;QByteArray status="200 OK";
+        if(path=="/live")return;
+        if(path.startsWith("/json/")){http.respond(socket,"[]",2,status,"application/json");socket->disconnectFromHost();return;}
+        if(path=="/mb/recording"){
+            ++searches;starts.append(clock.elapsed());const QUrlQuery query(url);
+            QCOMPARE(query.queryItemValue("limit"),QString("5"));
+            const bool alternative=query.queryItemValue("query",QUrl::FullyDecoded).contains("artistname:");
+            QCOMPARE(query.queryItemValue("query",QUrl::FullyDecoded),QString("recording:\"KEEP THE FAITH\" AND ")+
+                (alternative?"(artistname:\"BON JOVI\" OR creditname:\"BON JOVI\")":"artist:\"BON JOVI\"")+" AND NOT video:true AND NOT comment:live");
+            const auto offset=query.queryItemValue("offset").toInt();QCOMPARE(offset,alternative?0:(searches-1)*5);
+            if(scenario=="deadline")return;
+            if(scenario=="invalid-json"){http.respond(socket,"{broken",7,status,"application/json");socket->disconnectFromHost();return;}
+            if(scenario=="invalid-schema")json={};
+            else{
+                auto rows=rejected;int count=6;
+                if(scenario=="empty"){rows={};count=0;}
+                if(scenario=="filtered")count=5;
+                if(scenario=="recorded-live-page")count=101;
+                if(scenario=="recorded-filtered-page")count=39;
+                if(scenario.startsWith("cap-")||scenario=="memory")count=20;
+                if(offset>0&&(scenario=="page-two"||scenario=="duplicate"))rows=scenario=="duplicate"?QJsonArray{bon,bon}:QJsonArray{bon};
+                if(scenario=="duplicate")count=7;
+                if(scenario=="late-ambiguity"){
+                    count=11;if(offset==5){rows=rejected;rows[0]=bon;}
+                    if(offset==10){bad=bon;bad["id"]="00000000-0000-0000-0000-000000000055";rows=QJsonArray{bad};}
+                }
+                if(scenario=="cap-one"&&offset==5){rows=rejected;rows[0]=bon;}
+                if(scenario=="memory"){bad=bon;bad["annotation"]=QString(530*1024,'x');rows[0]=bad;}
+                if(scenario=="503"||(scenario=="second-503"&&offset>0))status="503 Unavailable";
+                json={{"recordings",rows},{"count",count},{"offset",offset}};
+            }
+        }else if(path.startsWith("/mb/recording/")){++lookups;json=bon;}
+        else if(path.startsWith("/mb/artist/"))json={};
+        else if(path.startsWith("/cover/")){++covers;json={{"images",QJsonArray{QJsonObject{{"front",true},{"image",http.url("/blue.png").toString()}}}}};}
+        else if(path=="/blue.png"){const auto bytes=imageFixture({48,48},Qt::blue);http.respond(socket,bytes,bytes.size(),status,"image/png");socket->disconnectFromHost();return;}
+        else{QFAIL(qPrintable("Unexpected metadata request: "+path));}
+        const auto bytes=jsonBytes(json);http.respond(socket,bytes,bytes.size(),status,"application/json");socket->disconnectFromHost();
+    };
+    if(list){
+        playback.play(playbackStation("905 Rock",http.url("/live")));audio.confirmPlaying();QTRY_VERIFY(http.client("/live"));
+        QVERIFY(respondIcy(http.client("/live"),"StreamTitle='BON JOVI - KEEP THE FAITH';"));
+    }else resolver->resolveTrack("BON JOVI - KEEP THE FAITH");
+    using M=music_data::Track::MetadataState;using C=music_data::Track::CoverState;
+    const bool success=scenario=="page-two"||scenario=="duplicate";
+    const bool error=scenario=="503"||scenario=="second-503"||scenario.startsWith("invalid-")||scenario=="deadline";
+    const bool ambiguous=scenario=="late-ambiguity"||scenario=="cap-one"||scenario=="recorded-filtered-page";
+    const bool incomplete=scenario=="cap-empty"||scenario=="memory"||scenario=="recorded-live-page";
+    QTRY_COMPARE_WITH_TIMEOUT(latest.metadataState,success?M::Matched:error?M::RequestError:ambiguous?M::Ambiguous:incomplete?M::Incomplete:scenario=="empty"?M::NoResults:M::NoMatch,12000);
+    QVERIFY(!decisions.isEmpty());
+    if(success){
+        QTRY_COMPARE(latest.coverState,C::Available);QTRY_COMPARE(ui.cover->pixmap().toImage().pixelColor(0,0),QColor(Qt::blue));
+        QCOMPARE(lookups,1);QCOMPARE(covers,1);QCOMPARE(latest.recordingId,RecordingId);QCOMPARE(latest.album,QString("Album"));
+        // If relations are still queued, allow them to populate the positive cache before the warm run.
+        QTRY_VERIFY(relationsDone);
+        if(list)playback.stop();
+        QTRY_COMPARE(http.activeConnections(),0);
+        const auto requests=http.requestCount();resolver->cancel();relationsDone=false;resolver->resolveTrack("BON JOVI - KEEP THE FAITH");
+        QTRY_COMPARE(latest.coverState,C::Available);QTRY_VERIFY(relationsDone);QCOMPARE(http.requestCount(),requests);
+    }else{QCOMPARE(lookups,0);QCOMPARE(covers,0);QVERIFY(latest.album.isEmpty());QVERIFY(latest.coverUrl.isEmpty());QVERIFY(!latest.metadataError.isEmpty()||ambiguous);}
+    const auto first=decisions.first();
+    if(!error&&scenario!="memory"){
+        const auto counts=first["rejected"].toObject();
+        if(scenario=="recorded-live-page"){QCOMPARE(counts["version"].toInt(),5);QCOMPARE(first["reportedTotal"].toInt(),101);}
+        else if(scenario=="recorded-filtered-page"){
+            QCOMPARE(first["accepted"].toInt(),5);QCOMPARE(first["reportedTotal"].toInt(),39);
+            for(const auto *filter:{"mbid","video","artist","title","version"})QCOMPARE(counts[filter].toInt(),0);
+        }else if(scenario!="empty")for(const auto *filter:{"mbid","video","artist","title","version"})QCOMPARE(counts[filter].toInt(),1);
+    }
+    if(scenario=="empty"||scenario=="filtered"){
+        QCOMPARE(first["outcome"].toString(),QString("alternative-search"));QCOMPARE(searches,2);
+        QCOMPARE(decisions.last()["outcome"].toString(),QString(scenario=="empty"?"empty-results":"all-rejected"));
+    }
+    if(scenario=="503"){QCOMPARE(responses.first()["http"].toInt(),503);QCOMPARE(responses.first()["reportedTotal"].toInt(),-1);}
+    if(scenario.startsWith("cap-")||scenario=="recorded-live-page"){QCOMPARE(searches,3);QVERIFY(latest.metadataError.contains("Search incomplete"));}
+    if(scenario=="memory"){QCOMPARE(searches,1);QVERIFY(decisions.last()["memoryLimit"].toBool());}
+    if(scenario=="deadline"){QCOMPARE(searches,1);QCOMPARE(decisions.last()["outcome"].toString(),QString("time-budget"));}
+    for(int i=1;i<starts.size();++i)QVERIFY(starts[i]-starts[i-1]>=900);
+    resolver->cancel();QVERIFY(ui.title->text().isEmpty());QTRY_COMPARE(http.activeConnections(),0);
+}
+
+void TuneScapeTests::testMusicBrainzPagedCancellation()
+{
+    TestHttpServer http;QVERIFY(http.listen());auto resolver=metadataResolver(http);
+    auto *mb=resolver->findChild<music_data::MusicBrainzClient *>();QSignalSpy searches(mb,&music_data::MusicBrainzClient::searchFinished);
+    QList<QJsonObject> decisions;music_data::Track latest;int pageTwo=0;
+    connect(resolver.get(),&music_data::ResolverService::diagnostic,this,[&](auto,const auto &e){if(e["phase"]=="search-decision")decisions.append(e);});
+    connect(resolver.get(),&music_data::ResolverService::trackReady,this,[&](const auto &t){latest=t;});
+    http.onRequest=[&](QTcpSocket *socket,const QByteArray &target){
+        const QUrl url=QUrl::fromEncoded(target);if(!QUrlQuery(url).queryItemValue("offset").isEmpty())++pageTwo;
+        QJsonArray rows;for(int i=0;i<5;++i){auto row=recording("One");row["disambiguation"]="live";rows.append(row);}
+        const auto bytes=jsonBytes({{"recordings",rows},{"count",6},{"offset",0}});
+        http.respond(socket,bytes,bytes.size(),"200 OK","application/json");socket->disconnectFromHost();
+    };
+    resolver->resolveTrack("Artist - One");QTRY_VERIFY(!decisions.isEmpty());QCOMPARE(decisions.last()["outcome"].toString(),QString("next-page"));
+    const auto old=searches.first().at(0).toULongLong();resolver->cancel();resolver->resolveTrack("Artist - Two");
+    emit mb->searchFinished(old,{{"recordings",QJsonArray{recording("One")}}, {"count",1}});
+    QCOMPARE(latest.title,QString("Two"));QVERIFY(latest.recordingId.isEmpty());
+    QTRY_COMPARE(searches.size(),2);QCOMPARE(pageTwo,0); // Old queued offset=5 was canceled; pacing clock survived.
+    resolver->cancel();QTRY_COMPARE(http.activeConnections(),0);
+}
+
+void TuneScapeTests::testAlbumChoiceStore()
+{
+    using music_data::AlbumChoiceStore;QTemporaryDir directory;QVERIFY(directory.isValid());
+    const auto path=directory.filePath("choices.json");AlbumChoiceStore store(path);
+    const auto query=music_data::MusicBrainzClient::extractData("Mimmo Amerelli - Alla consolle");
+    const QString a="00000000-0000-0000-0000-000000000101",b="00000000-0000-0000-0000-000000000102";
+    QVERIFY(!store.setChoice(query,"broken").isEmpty());QVERIFY(!QFile::exists(path));
+    QVERIFY(store.setChoice(query,a).isEmpty());const auto first=fileContents(path);QVERIFY(!first.contains("Mimmo"));
+    AlbumChoiceStore reloaded(path);QString error;
+    QCOMPARE(reloaded.choice(music_data::MusicBrainzClient::extractData("  MIMMO AMERELLI - ALLA CONSOLLE  "),&error),a);QVERIFY(error.isEmpty());
+    QVERIFY(reloaded.choice(music_data::MusicBrainzClient::extractData("Mimmo Amerelli - Alla consolle (Live)")).isEmpty());
+    QVERIFY(reloaded.choice(music_data::MusicBrainzClient::extractData("Mimmo Amerelli - Alla consolle (Club remix)")).isEmpty());
+    QVERIFY(store.setChoice(query,b).isEmpty());const auto before=fileContents(path);
+    {QLockFile lock(path+".lock");QVERIFY(lock.tryLock());QVERIFY(!store.setChoice(query,a).isEmpty());QCOMPARE(fileContents(path),before);}
+    QCOMPARE(store.choice(query),b);QVERIFY(store.setChoice(query,{}).isEmpty());QVERIFY(reloaded.choice(query).isEmpty());
+    QVERIFY(writeFixture(path,"{broken"));QVERIFY(store.choice(query,&error).isEmpty());QVERIFY(!error.isEmpty());
+    QVERIFY(!store.setChoice(query,a).isEmpty());QCOMPARE(fileContents(path),QByteArray("{broken"));
+    const auto invalid=jsonBytes({{"version",1},{"choices",QJsonObject{{AlbumChoiceStore::key(query),"not-a-uuid"}}}});
+    QVERIFY(writeFixture(path,invalid));QVERIFY(store.choice(query).isEmpty());QCOMPARE(fileContents(path),invalid);
+    const auto blocked=directory.filePath("blocked");QVERIFY(writeFixture(blocked,"keep"));
+    AlbumChoiceStore denied(blocked+"/choices.json");QVERIFY(!denied.setChoice(query,a).isEmpty());QCOMPARE(fileContents(blocked),QByteArray("keep"));
+}
+
+void TuneScapeTests::testAlbumChoiceWorkflow_data()
+{
+    QTest::addColumn<QString>("scenario");
+    for(const auto *row:{"bon-jovi","mimmo","cancel","shared","none","deleted","unrelated","404","429","503",
+        "timeout","session-change","save-failure","versions","loading","no-art","deleted-shared","deleted-single","ranking","list-refresh"})QTest::newRow(row)<<QString(row);
+}
+void TuneScapeTests::testAlbumChoiceWorkflow()
+{
+    QFETCH(QString,scenario);AppearanceGuard guard;QTemporaryDir directory;QVERIFY(directory.isValid());
+    Theme theme(*qApp);theme.applyTheme(scenario=="mimmo"?Theme::Type::System:Theme::Type::Dark);
+    TestHttpServer http;QVERIFY(http.listen());const auto path=directory.filePath("choices.json");
+    const QString a="00000000-0000-0000-0000-000000000101",b="00000000-0000-0000-0000-000000000102",c="00000000-0000-0000-0000-000000000103";
+    const QString performer=scenario=="mimmo"?"Mimmo Amerelli":"BON JOVI",title=scenario=="mimmo"?"Alla consolle":"KEEP THE FAITH";
+    const auto input=performer+" - "+title;const auto query=music_data::MusicBrainzClient::extractData(input);
+    const bool deleted=scenario.startsWith("deleted");
+    const QJsonArray credit{QJsonObject{{"name",performer},{"artist",QJsonObject{{"id",ArtistId},{"name",performer}}}}};
+    auto group=[&](const QString &id){return QJsonObject{{"id",id},{"title",id==a?"Controlled album A":id==b?"Controlled album B":"Unrelated album"},
+        {"artist-credit",credit},{"first-release-date",id==a?"1992-11-03":"2001"},{"primary-type","Album"},{"secondary-types",QJsonArray{}}};};
+    auto one=recording(title);one["artist-credit"]=credit;one["disambiguation"]="studio recording";
+    one["releases"]=QJsonArray{QJsonObject{{"id",ReleaseId},{"title","Controlled album A"},{"release-group",group(a)}}};
+    auto two=one;two["id"]="00000000-0000-0000-0000-000000000104";
+    two["releases"]=QJsonArray{QJsonObject{{"id",c},{"title","Controlled album B"},{"release-group",group(scenario=="shared"||scenario=="deleted-shared"?a:b)}}};
+    if(scenario=="ranking"){
+        QJsonArray releases;
+        for(int i=0;i<13;++i){
+            const auto id=QString("00000000-0000-0000-0000-%1").arg(200+i,12,10,QChar('0'));
+            auto g=group(id);g["secondary-types"]=QJsonArray{"Compilation"};g["artist-credit"]=QJsonArray{QJsonObject{{"name","Various Artists"}}};
+            releases.append(QJsonObject{{"id",QString("00000000-0000-0000-0000-%1").arg(300+i,12,10,QChar('0'))},{"release-group",g}});
+        }
+        releases.append(one["releases"].toArray().first());one["releases"]=releases;
+    }
+    if(scenario=="none"){one["releases"]=QJsonArray{};two["releases"]=QJsonArray{};}
+    music_data::AlbumChoiceStore store(path);
+    if(deleted||scenario=="unrelated")QVERIFY(store.setChoice(query,deleted?a:c).isEmpty());
+    if(scenario=="save-failure")QVERIFY(store.setChoice(music_data::MusicBrainzClient::extractData("Other - Song"),c).isEmpty());
+    auto resolver=std::make_unique<music_data::ResolverService>(new music_data::MusicBrainzClient(nullptr,http.url("/mb/"),scenario=="timeout"?200:2000),
+        new music_data::CoverArtClient(nullptr,http.url("/cover/"),2000),new music_data::ExternalLinksClient,nullptr,5000,path);
+    QMainWindow window;Ui::MainWindow ui;ui.setupUi(&window);IconLoader images;TrackView view(&ui,nullptr,&images);view.setResolver(resolver.get());
+    connect(resolver.get(),&music_data::ResolverService::trackReady,&view,&TrackView::setTrack);
+    connect(resolver.get(),&music_data::ResolverService::cleared,&view,&TrackView::clear);
+    music_data::Track latest;connect(resolver.get(),&music_data::ResolverService::trackReady,this,[&](const auto &t){latest=t;});
+    ControlledAudio audio;PlaybackController playback(audio);connect(&playback,&PlaybackController::sessionChanged,resolver.get(),&music_data::ResolverService::cancel);
+    http.onRequest=[&](QTcpSocket *socket,const QByteArray &target){
+        const QUrl url=QUrl::fromEncoded(target);const auto resource=url.path();QJsonObject json;QByteArray status="200 OK";
+        if(resource=="/mb/recording"){
+            if(scenario=="loading")return;
+            if(scenario=="404"||scenario=="429"||scenario=="503")status=scenario.toLatin1()+" unavailable";
+            auto x=one,y=two;
+            if(!QUrlQuery(url).queryItemValue("query").contains("NOT comment:live")){x["disambiguation"]="live";y["disambiguation"]="live";}
+            json={{"count",scenario=="deleted-single"?1:2},{"offset",0},{"recordings",scenario=="deleted-single"?QJsonArray{x}:QJsonArray{x,y}}};
+        }else if(resource.startsWith("/mb/recording/")){
+            json=one;
+        }else if(resource.startsWith("/mb/release-group/")){
+            const auto id=resource.section('/',-1);if(scenario=="timeout")return;
+            json=group(id);if(deleted)status="404 Missing";
+        }else if(resource.startsWith("/release-group/")){
+            const auto id=resource.section('/',-1);
+            if(scenario=="no-art")status="404 Missing";
+            json={{"images",QJsonArray{QJsonObject{{"front",true},{"approved",true},{"image",http.url(id==a?"/a.png":"/b.png").toString()}}}}};
+        }else if(resource=="/a.png"||resource=="/b.png"){
+            if(scenario=="session-change")return;
+            const auto bytes=imageFixture({128,64},resource=="/a.png"?Qt::blue:Qt::red);
+            http.respond(socket,bytes,bytes.size(),status,"image/png");socket->disconnectFromHost();return;
+        }else{QFAIL(qPrintable("Unexpected album HTTP: "+resource));}
+        const auto bytes=jsonBytes(json);http.respond(socket,bytes,bytes.size(),status,"application/json");socket->disconnectFromHost();
+    };
+    window.show();ui.tabRadioListWidget->setCurrentWidget(ui.musicTab);
+    playback.play(playbackStation("Station A",http.url("/audio-a")));audio.confirmPlaying();
+    const auto generation=playback.generation();const auto attempts=audio.attempts.size();const auto stops=audio.stops;QSignalSpy stateChanges(&playback,&PlaybackController::stateChanged);
+    resolver->resolveTrack(input);
+    using M=music_data::Track::MetadataState;using O=music_data::Track::AlbumOrigin;using C=music_data::Track::CoverState;
+    auto *action=window.findChild<QPushButton *>("chooseAlbumButton");QVERIFY(action);
+    auto visibleDialog=[&]()->AlbumSelectionDialog *{for(auto *d:window.findChildren<AlbumSelectionDialog *>())if(d->isVisible())return d;return nullptr;};
+    if(scenario=="loading"){
+        QTRY_VERIFY(http.requestCount()>0);QVERIFY(latest.candidatesLoading);QVERIFY(action->isHidden());
+        QPointer<AlbumSelectionDialog> dialog=new AlbumSelectionDialog(resolver.get(),&images,latest,&window);dialog->open();
+        QVERIFY(dialog->findChild<QLabel *>("albumSelectionStatus")->text().contains("Loading"));
+        QVERIFY(!dialog->findChild<QPushButton *>("selectAlbum")->isEnabled());
+        auto empty=latest;empty.candidatesLoading=false;dialog->updateCandidates(empty);
+        QVERIFY(dialog->findChild<QLabel *>("albumSelectionStatus")->text().contains("No credible"));dialog->reject();
+    }else if(scenario=="404"||scenario=="429"||scenario=="503"){
+        QTRY_COMPARE(latest.metadataState,M::RequestError);QVERIFY(latest.albumCandidates.isEmpty());QVERIFY(action->isHidden());
+    }else{
+        if(scenario=="deleted-single")QTRY_COMPARE_WITH_TIMEOUT(latest.coverState,C::NoRelease,6000);
+        else QTRY_VERIFY_WITH_TIMEOUT(latest.metadataState==M::Ambiguous,6000);
+        if(scenario=="shared"){
+            QTRY_COMPARE(latest.albumOrigin,O::Shared);QTRY_COMPARE(latest.coverState,C::Available);
+            QCOMPARE(latest.album,QString("Controlled album A"));QVERIFY(latest.recordingId.isEmpty());QVERIFY(latest.releaseId.isEmpty());QVERIFY(latest.releaseDate.isEmpty());
+            QVERIFY(ui.description->toPlainText().contains("shared by compatible"));QVERIFY(action->isHidden());
+        }else if(scenario=="none"){
+            QVERIFY(latest.albumCandidates.isEmpty());QVERIFY(action->isHidden());
+        }else if(deleted||scenario=="unrelated"){
+            QCOMPARE(latest.albumOrigin,O::None);QVERIFY(latest.album.isEmpty());QVERIFY(!latest.choiceError.isEmpty());
+            if(deleted){QVERIFY(store.choice(query).isEmpty());for(const auto &candidate:latest.albumCandidates)QVERIFY(candidate.id!=a);}
+            else QCOMPARE(store.choice(query),c);
+            QCOMPARE(http.requestCount(("/release-group/"+c).toUtf8()),0);
+        }else if(scenario=="ranking"){
+            QCOMPARE(latest.albumOrigin,O::None);QVERIFY(latest.album.isEmpty());QCOMPARE(latest.albumCandidates.size(),12);
+            QCOMPARE(latest.albumCandidates[0].id,a);QCOMPARE(latest.albumCandidates[1].id,b);QVERIFY(action->isVisible());
+            action->click();auto *dialog=visibleDialog();QVERIFY(dialog);QCOMPARE(dialog->findChild<QTableWidget *>("albumCandidates")->rowCount(),12);dialog->reject();
+        }else{
+            QCOMPARE(latest.albumCandidates.size(),2);QVERIFY(action->isVisible());const auto original=ui.cover->pixmap().toImage();
+            const auto trackToken=resolver->token();action->click();
+            QPointer<AlbumSelectionDialog> dialog=visibleDialog();QVERIFY(dialog);QVERIFY(dialog->isVisible());
+            auto *table=dialog->findChild<QTableWidget *>("albumCandidates");QVERIFY(table);QCOMPARE(table->rowCount(),2);
+            QCOMPARE(table->item(0,0)->text(),QString("Controlled album A"));QCOMPARE(table->item(0,1)->text(),performer);QCOMPARE(table->item(0,2)->text(),QString("1992"));
+            if(scenario=="session-change"){
+                QTRY_VERIFY(http.client("/a.png"));playback.play(playbackStation("Station B",http.url("/audio-b")));audio.confirmPlaying();
+                QTRY_VERIFY(!dialog||!dialog->isVisible());QVERIFY(!resolver->chooseAlbum(a,trackToken).isEmpty());QVERIFY(store.choice(query).isEmpty());
+            }else{
+                if(scenario=="no-art")QTRY_VERIFY(dialog->findChild<QLabel *>("albumSelectionStatus")->text().contains("No cover"));
+                else QTRY_VERIFY(!table->item(0,0)->icon().isNull());
+                if(scenario=="bon-jovi"||scenario=="mimmo")saveAppearance(*dialog,"album-selection-"+scenario);
+                QCOMPARE(latest.albumOrigin,O::None);QVERIFY(latest.coverUrl.isEmpty());QCOMPARE(ui.cover->pixmap().toImage(),original);
+                QCOMPARE(http.requestCount(("/release-group/"+b).toUtf8()),0); // Only the selected row was fetched.
+                if(scenario=="cancel"){
+                    dialog->reject();QCOMPARE(resolver->token(),trackToken);QVERIFY(store.choice(query).isEmpty());QVERIFY(latest.album.isEmpty());
+                }else if(scenario=="save-failure"){
+                    const auto bytes=fileContents(path);QLockFile lock(path+".lock");QVERIFY(lock.tryLock());
+                    dialog->findChild<QPushButton *>("selectAlbum")->click();QVERIFY(dialog->isVisible());QVERIFY(latest.album.isEmpty());
+                    QCOMPARE(fileContents(path),bytes);QCOMPARE(resolver->token(),trackToken);dialog->reject();
+                }else{
+                    const auto selected=scenario=="no-art"?a:b;
+                    int selectedRow=1;
+                    if(scenario=="list-refresh"){
+                        auto refreshed=latest;refreshed.albumCandidates.removeFirst();dialog->updateCandidates(refreshed);selectedRow=0;
+                        QCOMPARE(table->currentRow(),-1);QVERIFY(!dialog->findChild<QPushButton *>("selectAlbum")->isEnabled());
+                        QVERIFY(store.choice(query).isEmpty());
+                    }
+                    if(selected==b){table->setCurrentCell(selectedRow,0);QTRY_VERIFY(!table->item(selectedRow,0)->icon().isNull());}
+                    dialog->findChild<QPushButton *>("selectAlbum")->click();QTRY_VERIFY(!dialog||!dialog->isVisible());
+                    if(scenario=="timeout"){
+                        QTRY_COMPARE_WITH_TIMEOUT(latest.metadataState,M::RequestError,6000);QCOMPARE(latest.albumOrigin,O::None);QCOMPARE(store.choice(query),selected);
+                    }else{
+                        QTRY_COMPARE_WITH_TIMEOUT(latest.albumOrigin,O::User,6000);
+                        QCOMPARE(latest.releaseGroupId,selected);QVERIFY(latest.releaseId.isEmpty());QVERIFY(latest.releaseDate.isEmpty());QVERIFY(latest.recordingId.isEmpty());
+                        QVERIFY(ui.description->toPlainText().contains("selected by you"));QCOMPARE(store.choice(query),selected);
+                        QTRY_COMPARE(latest.coverState,scenario=="no-art"?C::Unavailable:C::Available);
+                        if(scenario!="no-art")QTRY_COMPARE(ui.cover->pixmap().toImage().pixelColor(0,0),QColor(Qt::red));
+                        const auto requests=http.requestCount();resolver->cancel();resolver->resolveTrack(input);
+                        QTRY_COMPARE(latest.albumOrigin,O::User);QTRY_COMPARE(latest.coverState,scenario=="no-art"?C::Unavailable:C::Available);
+                        QCOMPARE(http.requestCount(),requests); // Saved group validation/search/CAA all reuse the same caches.
+                        if(scenario=="versions"){
+                            resolver->resolveTrack(input+" (Live)");QTRY_COMPARE(latest.metadataState,M::Ambiguous);QVERIFY(!latest.savedAlbumChoice);QCOMPARE(latest.albumOrigin,O::None);
+                            resolver->resolveTrack(input+" (Club remix)");QTRY_COMPARE(latest.metadataState,M::NoMatch);QVERIFY(!latest.savedAlbumChoice);QCOMPARE(latest.albumOrigin,O::None);
+                            QCOMPARE(store.choice(query),selected);
+                        }else{
+                            action->click();QPointer<AlbumSelectionDialog> again=visibleDialog();QVERIFY(again);
+                            again->findChild<QPushButton *>("automaticAlbum")->click();QTRY_VERIFY(!again||!again->isVisible());
+                            QTRY_COMPARE(latest.metadataState,M::Ambiguous);QCOMPARE(latest.albumOrigin,O::None);QVERIFY(store.choice(query).isEmpty());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if(scenario!="session-change"){
+        QCOMPARE(playback.generation(),generation);QCOMPARE(audio.attempts.size(),attempts);QCOMPARE(audio.stops,stops);QCOMPARE(stateChanges.size(),0);QCOMPARE(playback.state(),PlaybackController::State::Playing);
+    }
+    resolver->cancel();playback.stop();QTRY_COMPARE(http.activeConnections(),0);
+}
+
+void TuneScapeTests::testMusicBrainzSearchVariants_data()
+{
+    QTest::addColumn<QString>("scenario");QTest::addColumn<QString>("performer");QTest::addColumn<QString>("title");
+    QTest::newRow("bon-jovi")<<QString("normal")<<QString("Bon Jovi")<<QString("Keep the Faith");
+    QTest::newRow("mimmo")<<QString("normal")<<QString("Mimmo Amerelli")<<QString("Alla consolle");
+    QTest::newRow("jeff")<<QString("normal")<<QString("Jeff Golub")<<QString("Turn Off the Lights");
+    QTest::newRow("bonnie")<<QString("normal")<<QString("Bonnie Tyler")<<QString("Holding Out for a Hero");
+    QTest::newRow("la-lom")<<QString("normal")<<QString("LA LOM")<<QString("Santee Alley");
+    QTest::newRow("pedro-recorded")<<QString("pedro")<<QString::fromUtf8("Jaxomy, Agatino Romero & Raffaella Carr\xc3\xa0")<<QString("Pedro");
+    QTest::newRow("punctuation")<<QString("normal")<<QString::fromUtf8("Bj\xc3\xb6rk & Friends")<<QString("Song: \"A+B\" (CD)");
+    for(const auto *row:{"canonical","joins","band-comma","featured","wrong-artist","wrong-version","fallback-empty","fallback-budget","fallback-429","fallback-503","fallback-timeout","fallback-cancel","fallback-deadline","fallback-memory","fallback-joins","fallback-slash","credits-many","fallback-rejected-empty"})
+        QTest::newRow(row)<<QString(row)<<QString("Artist")<<QString("Song");
+    for(const auto *row:{"soundtrack-recorded","soundtrack-specific","soundtrack-source-mismatch","soundtrack-live","soundtrack-ambiguous"})
+        QTest::newRow(row)<<QString(row)<<QString()<<QString();
+}
+void TuneScapeTests::testMusicBrainzSearchVariants()
+{
+    QFETCH(QString,scenario);QFETCH(QString,performer);QFETCH(QString,title);
+    QTemporaryDir directory;QVERIFY(directory.isValid());TestHttpServer http;QVERIFY(http.listen());
+    auto credits=[](const QStringList &names,const QString &join){
+        QJsonArray result;
+        for(int i=0;i<names.size();++i){
+            result.append(QJsonObject{{"name",names[i]},{"artist",QJsonObject{{"id",QString("00000000-0000-0000-0000-%1").arg(i+50,12,10,QChar('0'))},{"name",names[i]}}},{"joinphrase",i+1<names.size()?join:QString()}});
+        }
+        return result;
+    };
+    auto hit=recording(title);hit["artist-credit"]=credits({performer},{});hit["releases"]=QJsonArray{};
+    QJsonArray first{hit},second{hit};
+    if(scenario.startsWith("soundtrack-")){
+        const auto file=QFINDTESTDATA("fixtures/musicbrainz/kaska-search.json");QVERIFY(!file.isEmpty());
+        const auto captured=QJsonDocument::fromJson(fileContents(file)).object()["recordings"].toArray().first().toObject();
+        performer=QString::fromUtf8("Kaśka Sochacka / Kortez");title="Jak my";hit=captured;
+        // Controlled lookup omits release data; only the search response is a real fixture.
+        // This regression must not invent a verified edition or cover from a search projection.
+        hit.remove("releases");first={hit};second={hit};
+        if(scenario=="soundtrack-recorded"){first={};second={captured};}
+        if(scenario=="soundtrack-specific")title=captured["title"].toString();
+        if(scenario=="soundtrack-source-mismatch")title=QString::fromUtf8("Jak my - z filmu „Inny film”");
+        if(scenario=="soundtrack-live"){hit["disambiguation"]="live, 2026";first={hit};second={hit};}
+        if(scenario=="soundtrack-ambiguous"){
+            auto other=hit;other["id"]="00000000-0000-0000-0000-000000000099";other["title"]="Jak my";first={hit,other};second=first;
+        }
+    }
+    if(scenario=="pedro"){
+        // Essential fields projected from the two actual HTTP 200 responses on 2026-11-26.
+        const QStringList names={"Jaxomy","Agatino Romero",QString::fromUtf8("Raffaella Carr\xc3\xa0")};
+        hit["id"]="38a2947c-d26a-4b2f-8e21-f0d9d8890f72";hit["artist-credit"]=credits(names," X ");
+        auto remix=hit;remix["id"]="81a4e5a9-dadb-4360-b630-b8b5694a6b8a";remix["title"]="Pedro (W&W remix)";
+        auto credited=credits(names,", ");auto middle=credited[1].toObject();middle["joinphrase"]=" & ";credited[1]=middle;remix["artist-credit"]=credited;
+        first={remix};second={};
+        const QStringList ids={"309d33d2-343f-466b-9e72-5f0e0d202086","38a2947c-d26a-4b2f-8e21-f0d9d8890f72","591e4f83-4ebe-43c5-b076-033504c3820e","81a4e5a9-dadb-4360-b630-b8b5694a6b8a","678f510b-b322-49f5-a4ba-fcfc9db1ff5a"};
+        const QStringList titles={"Pedro (Da Tweekaz edit)","Pedro","Pedro (extended mix)","Pedro (W&W remix)","Pedro (Jax Jones remix)"};
+        for(int i=0;i<ids.size();++i){auto r=hit;r["id"]=ids[i];r["title"]=titles[i];if(i==0)r["artist-credit"]=credits({names[0],names[2]}," X ");
+            if(i==2)r["artist-credit"]=credits({names[2],names[1],names[0]},", ");
+            if(i==4)r["artist-credit"]=credits({names[0],names[1],"Jax Jones",names[2]},", ");
+            second.append(r);
+        }
+    }else if(scenario=="canonical"){
+        auto c=credits({performer},{});auto label=c[0].toObject();label["name"]="Credited stage spelling";c[0]=label;hit["artist-credit"]=c;first={hit};
+    }else if(scenario=="joins"){
+        performer=QString::fromUtf8("Jaxomy, Agatino Romero & Raffaella Carr\xc3\xa0");hit["artist-credit"]=credits({"Jaxomy","Agatino Romero",QString::fromUtf8("Raffaella Carr\xc3\xa0")}," X ");first={hit};
+    }else if(scenario=="fallback-joins"){
+        performer=QString::fromUtf8("JAXOMY AND AGATINO ROMERO FEAT. RAFFAELLA CARR\xc3\x80");
+        hit["artist-credit"]=credits({"Jaxomy","Agatino Romero",QString::fromUtf8("Raffaella Carr\xc3\xa0")}," X ");second={hit};
+    }else if(scenario=="fallback-slash"){
+        performer=QString::fromUtf8("Kaśka Sochacka / Kortez");hit["title"]="Jak my";title="Jak my";
+        hit["artist-credit"]=credits({QString::fromUtf8("Kaśka Sochacka"),"Kortez"}," & ");second={hit};
+    }else if(scenario=="band-comma"){
+        performer="Earth, Wind & Fire";hit["artist-credit"]=credits({performer},{});first={hit};
+    }else if(scenario=="featured"){
+        hit["artist-credit"]=credits({"Artist","Guest"}," feat. ");first={hit};
+    }else if(scenario=="credits-many"){
+        const QStringList names={"Artist A","Artist B","Artist C","Artist D","Artist E","Artist F","Artist G","Artist H","Artist I"};
+        performer=names.join(", ");hit["artist-credit"]=credits(names,", ");first={hit};
+    }else if(scenario=="wrong-artist"){
+        hit["artist-credit"]=credits({"Artist 2"},{});first={hit};second={hit};
+    }else if(scenario=="wrong-version"){
+        hit["disambiguation"]="live, 2024";first={hit};second={hit};
+    }
+    const bool fallback=scenario.startsWith("fallback-");if(fallback)first={};
+    if(scenario=="fallback-memory"){
+        hit["annotation"]=QString(300*1024,'x');auto bad=hit;bad["disambiguation"]="live";first={bad};second={hit};
+    }
+    if(scenario=="fallback-rejected-empty"){
+        auto bad=hit;bad["disambiguation"]="live";first={bad};second={};
+    }
+    auto resolver=std::make_unique<music_data::ResolverService>(new music_data::MusicBrainzClient(nullptr,http.url("/mb/"),scenario=="fallback-timeout"?150:2000),
+        new music_data::CoverArtClient(nullptr,http.url("/cover/")),new music_data::ExternalLinksClient,nullptr,scenario=="fallback-deadline"?600:5000,directory.filePath("choices.json"));
+    music_data::Track latest;QList<QJsonObject> decisions;bool alternativeQueued=false;
+    connect(resolver.get(),&music_data::ResolverService::trackReady,this,[&](auto track){latest=track;});
+    connect(resolver.get(),&music_data::ResolverService::diagnostic,this,[&](auto,const auto &event){
+        if(event["phase"]=="search-decision")decisions.append(event);
+        if(event["phase"]=="search-request"&&event["strategy"]=="artist-fields")alternativeQueued=true;
+    });
+    int searches=0,lookups=0,artwork=0;QElapsedTimer clock;clock.start();QList<qint64> starts;
+    http.onRequest=[&](QTcpSocket *socket,const QByteArray &target){
+        const QUrl url=QUrl::fromEncoded(target);const auto path=url.path();QJsonObject response;QByteArray status="200 OK";
+        if(path=="/mb/recording"){
+            ++searches;starts.append(clock.elapsed());const QUrlQuery query(url);const auto text=query.queryItemValue("query",QUrl::FullyDecoded);
+            const bool alternative=text.contains("artistname:");const auto offset=query.queryItemValue("offset").toInt();
+            QCOMPARE(query.queryItemValue("limit"),QString("5"));
+            if(scenario=="normal"){
+                auto literal=[](QString value){value.replace("\\","\\\\");value.replace("\"","\\\"");return '"'+value+'"';};
+                QCOMPARE(text,"recording:"+literal(title)+" AND artist:"+literal(performer)+" AND NOT video:true AND NOT comment:live");
+                if(title.contains('+'))QVERIFY(target.contains("%2B"));
+            }
+            auto rows=alternative?second:first;int count=rows.size();
+            if(scenario=="fallback-cancel"&&text.contains("Next")){auto next=hit;next["title"]="Next";rows={next};count=1;}
+            if(alternative){
+                QVERIFY(!text.contains(" AND artist:"));QVERIFY(text.contains(" OR creditname:"));
+                if(scenario=="fallback-joins")QVERIFY(text.contains("artistname:\"JAXOMY\""));
+                if(scenario=="fallback-slash")QVERIFY(text.contains(QString::fromUtf8("artistname:\"Kaśka Sochacka\"")));
+                if(scenario=="fallback-timeout")return;
+                if(scenario=="fallback-429")status="429 Too Many Requests";
+                if(scenario=="fallback-503")status="503 Unavailable";
+                if(scenario=="fallback-empty"){rows={};count=0;}
+                if(scenario=="fallback-budget"){
+                    auto bad=hit;bad["artist-credit"]=credits({"Other"},{});rows={bad,bad,bad,bad,bad};if(offset==5)rows[4]=hit;count=100;
+                }
+            }
+            response={{"recordings",rows},{"count",count},{"offset",offset}};
+        }else if(path.startsWith("/mb/recording/")){++lookups;response=hit;if(scenario=="fallback-cancel")response["title"]="Next";}
+        else if(path.startsWith("/mb/artist/"))response={};
+        else{++artwork;QFAIL("Unconfirmed recording must not request artwork");}
+        const auto bytes=jsonBytes(response);http.respond(socket,bytes,bytes.size(),status,"application/json");socket->disconnectFromHost();
+    };
+    const auto input=performer+" - "+title;resolver->resolveTrack(input);
+    using M=music_data::Track::MetadataState;
+    if(scenario=="fallback-cancel"){
+        QTRY_VERIFY(alternativeQueued);const auto old=resolver->token();resolver->resolveTrack("Artist - Next");
+        emit resolver->findChild<music_data::MusicBrainzClient *>()->searchFinished(old,{{"recordings",second}});
+        QTRY_COMPARE_WITH_TIMEOUT(latest.metadataState,M::Matched,6000);QCOMPARE(latest.title,QString("Next"));QCOMPARE(searches,2);
+    }else{
+        const auto expected=scenario=="wrong-artist"||scenario=="wrong-version"||scenario=="fallback-rejected-empty"||scenario=="soundtrack-source-mismatch"||scenario=="soundtrack-live"?M::NoMatch:scenario=="fallback-empty"?M::NoResults:
+            scenario=="fallback-budget"||scenario=="soundtrack-ambiguous"?M::Ambiguous:scenario=="fallback-memory"?M::Incomplete:
+            scenario=="fallback-timeout"||scenario=="fallback-deadline"||scenario=="fallback-429"||scenario=="fallback-503"?M::RequestError:M::Matched;
+        QTRY_COMPARE_WITH_TIMEOUT(latest.metadataState,expected,7000);
+        if(expected==M::Matched){QCOMPARE(latest.recordingId,hit["id"].toString());QCOMPARE(lookups,1);QVERIFY(latest.album.isEmpty());}
+        else {QCOMPARE(lookups,0);QVERIFY(latest.recordingId.isEmpty());}
+        if(scenario=="pedro"){
+            QCOMPARE(searches,2);QCOMPARE(decisions.first()["rejected"].toObject()["version"].toInt(),1);
+            QCOMPARE(decisions.last()["accepted"].toInt(),1);QCOMPARE(decisions.last()["rejected"].toObject()["artist"].toInt(),3);
+            QCOMPARE(decisions.last()["rejected"].toObject()["version"].toInt(),1);QCOMPARE(decisions.last()["totalExamined"].toInt(),6);
+        }
+        if(fallback)QCOMPARE(searches,scenario=="fallback-budget"?3:scenario=="fallback-deadline"?1:2);
+        if(scenario=="soundtrack-recorded")QCOMPARE(searches,2);
+        if(scenario=="fallback-memory")QVERIFY(decisions.last()["memoryLimit"].toBool());
+        if(scenario=="fallback-rejected-empty"){
+            QCOMPARE(decisions.last()["outcome"].toString(),QString("all-rejected"));QCOMPARE(decisions.last()["totalExamined"].toInt(),1);
+            QVERIFY(latest.metadataError.contains("1"));
+        }
+        if(scenario=="fallback-deadline")QVERIFY(latest.metadataError.contains("time budget"));
+        if(expected!=M::Matched&&scenario!="fallback-timeout"&&scenario!="fallback-deadline"){
+            const auto requests=http.requestCount();resolver->cancel();resolver->resolveTrack(input);QTRY_COMPARE(latest.metadataState,expected);QCOMPARE(http.requestCount(),requests);
+        }
+    }
+    QCOMPARE(artwork,0);QVERIFY(searches<=3);for(int i=1;i<starts.size();++i)QVERIFY(starts[i]-starts[i-1]>=900);
+    resolver->cancel();QTRY_COMPARE(http.activeConnections(),0);
+}
+
+void TuneScapeTests::testAlbumTableSelection_data()
+{
+    QTest::addColumn<int>("themeType");
+    for(const auto &name:{"system","dark","classic","cyberpunk"})
+        QTest::newRow(name)<<int(QStringList{"system","dark","classic","cyberpunk"}.indexOf(name));
+}
+void TuneScapeTests::testAlbumTableSelection()
+{
+    QFETCH(int,themeType);AppearanceGuard appearance;Theme theme(*qApp);QVERIFY(theme.applyTheme(Theme::Type(themeType)));
+    QTemporaryDir directory;QVERIFY(directory.isValid());TestHttpServer http;QVERIFY(http.listen());
+    const QString a="00000000-0000-0000-0000-000000000101",b="00000000-0000-0000-0000-000000000102";
+    const auto longTitle=QString("A long album title that must remain readable after clicking the selected row");
+    const auto version=QString("studio recording with additional catalogue disambiguation and mastering notes");
+    auto one=recording("Song");one["disambiguation"]="studio recording";
+    auto two=one;two["id"]="00000000-0000-0000-0000-000000000104";
+    one["releases"]=QJsonArray{QJsonObject{{"release-group",QJsonObject{{"id",a},{"title",longTitle},{"primary-type","Album"}}}}};
+    two["releases"]=QJsonArray{QJsonObject{{"release-group",QJsonObject{{"id",b},{"title","Second album"},{"primary-type","Album"}}}}};
+    auto resolver=std::make_unique<music_data::ResolverService>(new music_data::MusicBrainzClient(nullptr,http.url("/mb/")),
+        new music_data::CoverArtClient(nullptr,http.url("/cover/")),new music_data::ExternalLinksClient,nullptr,5000,directory.filePath("choices.json"));
+    music_data::Track latest;connect(resolver.get(),&music_data::ResolverService::trackReady,this,[&](auto track){latest=track;});
+    http.onRequest=[&](QTcpSocket *socket,const QByteArray &target){
+        const auto path=QUrl::fromEncoded(target).path();QByteArray bytes;QByteArray type="application/json";
+        if(path=="/mb/recording")bytes=jsonBytes({{"count",2},{"recordings",QJsonArray{one,two}}});
+        else if(path.startsWith("/release-group/"))bytes=jsonBytes({{"images",QJsonArray{QJsonObject{{"front",true},{"image",http.url(path.endsWith(a)?"/a.png":"/b.png").toString()}}}}});
+        else {bytes=imageFixture({100,100},path=="/a.png"?Qt::blue:Qt::green);type="image/png";}
+        QTimer::singleShot(80,socket,[&,socket,bytes,type]{http.respond(socket,bytes,bytes.size(),"200 OK",type);socket->disconnectFromHost();});
+    };
+    resolver->resolveTrack("Artist - Song");QTRY_COMPARE(latest.albumCandidates.size(),2);QTRY_VERIFY(!latest.candidatesLoading);
+    for(auto &candidate:latest.albumCandidates)candidate.version=version;
+    IconLoader images;QPointer<AlbumSelectionDialog> dialog=new AlbumSelectionDialog(resolver.get(),&images,latest);dialog->open();
+    auto *table=dialog->findChild<QTableWidget *>("albumCandidates");QVERIFY(table);QTest::qWait(40);
+    const auto click=table->visualItemRect(table->item(1,5)).center();QTest::mouseClick(table->viewport(),Qt::LeftButton,Qt::NoModifier,click);
+    QCOMPARE(table->currentRow(),1);QCOMPARE(table->selectedItems().size(),6);
+    QTRY_VERIFY(!table->item(1,0)->icon().isNull());QCOMPARE(table->currentRow(),1);QCOMPARE(table->selectedItems().size(),6);
+    QCOMPARE(table->item(0,0)->text(),longTitle);QVERIFY(table->item(0,0)->toolTip().contains(longTitle));
+    QCOMPARE(table->item(1,5)->text(),QString("Available"));QCOMPARE(table->item(1,4)->text(),version);
+    QTest::keyClick(table,Qt::Key_F2);QVERIFY(table->findChildren<QLineEdit *>().isEmpty());
+    saveAppearance(*dialog,"album-table-"+QString::number(themeType));
+    QCOMPARE(table->editTriggers(),QAbstractItemView::NoEditTriggers);QCOMPARE(table->selectionBehavior(),QAbstractItemView::SelectRows);
+    QVERIFY(contrast(table->palette().color(QPalette::HighlightedText),table->palette().color(QPalette::Highlight))>=4.5);
+    for(int column=0;column<6;++column)QVERIFY(!(table->item(1,column)->flags()&Qt::ItemIsEditable));
+    QVERIFY(table->columnWidth(0)>table->columnWidth(4));QVERIFY(table->columnWidth(4)<=140);
+    // A selected cell must not acquire a separate button-like focus frame.
+    QImage focused(180,56,QImage::Format_ARGB32_Premultiplied);focused.fill(Qt::transparent);auto unfocused=focused;
+    QStyleOptionViewItem option;option.initFrom(table);option.widget=table;option.rect=focused.rect();option.state|=QStyle::State_Selected;option.state&=~QStyle::State_HasFocus;
+    {QPainter painter(&unfocused);table->itemDelegate()->paint(&painter,option,table->model()->index(1,5));}
+    option.state|=QStyle::State_HasFocus;
+    {QPainter painter(&focused);table->itemDelegate()->paint(&painter,option,table->model()->index(1,5));}
+    QCOMPARE(focused,unfocused);dialog->reject();resolver->cancel();QTRY_COMPARE(http.activeConnections(),0);
+}
+
+void TuneScapeTests::testNormanMetadata_data()
+{
+    QTest::addColumn<QString>("scenario");
+    for(const auto *row:{"exact","undotted","spaced","missing-cover","caa-503","image-error","links-503","pending",
+        "distinct-plus","distinct-hyphen","live-version","search-503"})QTest::newRow(row)<<QString(row);
+}
+void TuneScapeTests::testNormanMetadata()
+{
+    QFETCH(QString,scenario);AppearanceGuard appearance;QTemporaryDir directory;QVERIFY(directory.isValid());
+    const auto searchFile=QFINDTESTDATA("fixtures/musicbrainz/norman-search.json");
+    const auto lookupFile=QFINDTESTDATA("fixtures/musicbrainz/norman-recording.json");
+    const auto coverFile=QFINDTESTDATA("fixtures/musicbrainz/norman-cover.json");
+    const auto emptyFile=QFINDTESTDATA("fixtures/musicbrainz/norman-spaced-empty.json");
+    QVERIFY(!searchFile.isEmpty()&&!lookupFile.isEmpty()&&!coverFile.isEmpty()&&!emptyFile.isEmpty());
+    auto search=QJsonDocument::fromJson(fileContents(searchFile)).object();
+    auto lookup=QJsonDocument::fromJson(fileContents(lookupFile)).object();
+    auto cover=QJsonDocument::fromJson(fileContents(coverFile)).object();
+    const auto recordingId=lookup["id"].toString();
+    const auto groupId=lookup["releases"].toArray().first().toObject()["release-group"].toObject()["id"].toString();
+    const auto album=lookup["releases"].toArray().first().toObject()["release-group"].toObject()["title"].toString();
+    QCOMPARE(groupId,QString("ae259dbd-b97f-4085-9983-be735184f53d"));QVERIFY(!album.isEmpty());
+    QString title=scenario=="undotted"?"LA Chill":scenario=="spaced"?"L. A. Chill":"L.A. Chill";
+    const bool rejected=scenario=="distinct-plus"||scenario=="distinct-hyphen"||scenario=="live-version";
+    if(rejected){
+        title=scenario=="distinct-plus"?"AB Chill":scenario=="distinct-hyphen"?"LA Chill":"L.A. Chill";
+        lookup["title"]=scenario=="distinct-plus"?"A+B Chill":scenario=="distinct-hyphen"?"L-A Chill":"L.A. Chill (Live)";
+        auto rows=search["recordings"].toArray();auto record=rows[0].toObject();record["title"]=lookup["title"];rows[0]=record;search["recordings"]=rows;
+    }
+    TestHttpServer http;QVERIFY(http.listen());auto resolver=std::make_unique<music_data::ResolverService>(
+        new music_data::MusicBrainzClient(nullptr,http.url("/mb/"),3000),new music_data::CoverArtClient(nullptr,http.url("/cover/"),3000),
+        new music_data::ExternalLinksClient,nullptr,10000,directory.filePath("choices.json"));
+    QMainWindow window;Ui::MainWindow ui;ui.setupUi(&window);IconLoader images;TrackView view(&ui,nullptr,&images);
+    connect(resolver.get(),&music_data::ResolverService::trackReady,&view,&TrackView::setTrack);
+    music_data::Track latest;bool settled=false;QStringList publishedAlbums;
+    connect(resolver.get(),&music_data::ResolverService::trackReady,this,[&](const auto &track){latest=track;publishedAlbums.append(ui.album->text());});
+    connect(resolver.get(),&music_data::ResolverService::diagnostic,this,[&](auto,const auto &event){if(event["phase"]=="result")settled=event["stage"]=="idle";});
+    QPointer<QTcpSocket> heldCover,heldLinks;int searches=0,covers=0;bool linksFinished=false;
+    connect(resolver->findChild<music_data::ExternalLinksClient *>(),&music_data::ExternalLinksClient::linksReady,this,[&]{linksFinished=true;});
+    http.onRequest=[&](QTcpSocket *socket,const QByteArray &target){
+        const auto path=QUrl::fromEncoded(target).path();QJsonObject json;QByteArray status="200 OK";
+        if(path=="/mb/recording"){
+            ++searches;json=search;
+            if(scenario=="spaced"){
+                const auto query=QUrlQuery(QUrl::fromEncoded(target)).queryItemValue("query",QUrl::FullyDecoded);
+                if(searches==1)json=QJsonDocument::fromJson(fileContents(emptyFile)).object();
+                else QVERIFY(query.contains("recording:\"LA Chill\""));
+            }
+            if(scenario=="search-503")status="503 Unavailable";
+        }
+        else if(path.startsWith("/mb/recording/"))json=lookup;
+        else if(path.startsWith("/mb/artist/")){
+            if(scenario=="pending"){heldLinks=socket;return;}
+            if(scenario=="links-503")status="503 Unavailable";
+        }else if(path.startsWith("/release-group/")){
+            ++covers;QCOMPARE(path,QString("/release-group/")+groupId);
+            if(scenario=="pending"){heldCover=socket;return;}
+            if(scenario=="missing-cover")status="404 Missing";
+            if(scenario=="caa-503")status="503 Unavailable";
+            json=cover;auto pictures=json["images"].toArray();
+            for(int i=0;i<pictures.size();++i){auto picture=pictures[i].toObject();picture["image"]=http.url("/image.png").toString();picture["thumbnails"]=QJsonObject{{"250",http.url("/image.png").toString()}};pictures[i]=picture;}
+            json["images"]=pictures;
+        }else if(path=="/image.png"){
+            const auto bytes=imageFixture({160,80},Qt::blue);http.respond(socket,bytes,bytes.size(),scenario=="image-error"?"500 Broken":"200 OK","image/png");socket->disconnectFromHost();return;
+        }else{QFAIL(qPrintable("Unexpected fixture URL: "+path));}
+        const auto bytes=jsonBytes(json);http.respond(socket,bytes,bytes.size(),status,"application/json");socket->disconnectFromHost();
+    };
+    resolver->resolveTrack("Norman Brown - "+title);
+    using M=music_data::Track::MetadataState;using C=music_data::Track::CoverState;
+    if(rejected||scenario=="search-503"){
+        QTRY_COMPARE(latest.metadataState,rejected?M::NoMatch:M::RequestError);QVERIFY(latest.album.isEmpty());QVERIFY(ui.album->text().isEmpty());QCOMPARE(covers,0);
+    }else{
+        QTRY_COMPARE(latest.album,album);QCOMPARE(ui.album->text(),album);QCOMPARE(latest.recordingId,recordingId);
+        QCOMPARE(latest.releaseGroupId,groupId);QVERIFY(latest.releaseId.isEmpty());QVERIFY(latest.releaseDate.isEmpty());
+        if(scenario=="pending"){
+            QTRY_VERIFY(heldCover&&heldLinks);QCOMPARE(latest.coverState,C::Pending);QVERIFY(publishedAlbums.contains(album));
+            const QByteArray error="{\"error\":\"optional service unavailable\"}";
+            for(auto *socket:{heldCover.data(),heldLinks.data()}){http.respond(socket,error,error.size(),"503 Unavailable","application/json");socket->disconnectFromHost();}
+        }
+        QTRY_VERIFY(settled);QTRY_VERIFY(linksFinished);QCOMPARE(ui.album->text(),album);QCOMPARE(latest.album,album);QCOMPARE(latest.metadataState,M::Matched);
+        if(scenario=="missing-cover")QCOMPARE(latest.coverState,C::Unavailable);
+        else if(scenario=="caa-503"||scenario=="pending")QCOMPARE(latest.coverState,C::RequestError);
+        else if(scenario=="image-error"){QTRY_VERIFY(ui.description->toPlainText().contains("could not be downloaded"));QCOMPARE(ui.album->text(),album);}
+        else QTRY_COMPARE(ui.cover->pixmap().toImage().pixelColor(0,0),QColor(Qt::blue));
+        QCOMPARE(searches,scenario=="spaced"?2:1); // Keep the existing bounded fallback, compact its dotted initialism.
+    }
+    resolver->cancel();QTRY_COMPARE(http.activeConnections(),0);
+}
+
+void TuneScapeTests::testMetadataNetworkTrace()
+{
+    TestHttpServer http;QVERIFY(http.listen());music_data::JsonRequestQueue queue(0,1500);QSignalSpy trace(&queue,&music_data::JsonRequestQueue::diagnostic);
+    QObject receiver;int completed=0;const QByteArray body="{\"ok\":true}";
+    http.onRequest=[&](QTcpSocket *socket,const QByteArray &target){if(target=="/hold")return;http.respond(socket,body,body.size(),"200 OK","application/json");socket->disconnectFromHost();};
+    auto done=[&](auto,const auto &result){QCOMPARE(result.status,200);QCOMPARE(result.networkError,0);++completed;};
+    queue.request(http.url("/data"),&receiver,1,done);queue.request(http.url("/data"),&receiver,2,done);
+    QTRY_COMPARE(completed,2);QCOMPARE(http.requestCount(),1);QCOMPARE(trace.size(),1);
+    const auto event=trace[0][1].toJsonObject();QCOMPARE(event["phase"].toString(),QString("http"));QCOMPARE(trace[0][2].toByteArray(),body);
+    QVERIFY(event["userAgent"].toString().contains("https://github.com/grzesiekkedzior/TuneScape"));QVERIFY(!event["userAgent"].toString().contains('@'));
+    queue.request(http.url("/data"),&receiver,3,done);QTRY_COMPARE(completed,3);QCOMPARE(http.requestCount(),1);QCOMPARE(trace.last()[1].toJsonObject()["phase"].toString(),QString("cache"));
+    queue.request(http.url("/hold"),&receiver,4,done);QTRY_VERIFY(http.client("/hold"));queue.cancel();
+    QCOMPARE(trace.last()[1].toJsonObject()["phase"].toString(),QString("cancelled"));QCOMPARE(completed,3);
+    bool observed=false;connect(&queue,&music_data::JsonRequestQueue::diagnostic,&receiver,[&](auto,const auto &e,const auto &){
+        if(e["phase"]=="http"&&QUrl(e["url"].toString()).path()=="/reentrant"){observed=true;queue.cancel();}
+    });
+    queue.request(http.url("/reentrant"),&receiver,5,done);QTRY_VERIFY(observed);QCOMPARE(completed,3);QTRY_COMPARE(http.activeConnections(),0);
+}
+
+void TuneScapeTests::testMetadataTransientRecovery()
+{
+    TestHttpServer http;QVERIFY(http.listen());music_data::JsonRequestQueue unavailable(1000,1500),limited(1000,1500);
+    int unavailableGets=0,limitedGets=0;QList<int> a,b;QObject receiver;
+    http.onRequest=[&](QTcpSocket *socket,const QByteArray &target){
+        auto &count=target=="/503"?unavailableGets:limitedGets;++count;
+        const auto status=count==1?(target=="/503"?QByteArray("503 Unavailable"):QByteArray("429 Limited")):QByteArray("200 OK");
+        const QByteArray bytes="{}";http.respond(socket,bytes,bytes.size(),status,"application/json");socket->disconnectFromHost();
+    };
+    auto request=[&]{unavailable.request(http.url("/503"),&receiver,1,[&](auto,const auto &r){a.append(r.status);});limited.request(http.url("/429"),&receiver,1,[&](auto,const auto &r){b.append(r.status);});};
+    request();QTRY_COMPARE(a.size(),1);QTRY_COMPARE(b.size(),1);QCOMPARE(a[0],503);QCOMPARE(b[0],429);
+    unavailable.cancel();limited.cancel();request();QTRY_COMPARE(a.size(),2);QTRY_COMPARE(b.size(),2);QCOMPARE(unavailableGets,1);QCOMPARE(limitedGets,1);
+    QTest::qWait(30500);request();QTRY_COMPARE(a.size(),3);QTRY_COMPARE(b.size(),3);QCOMPARE(a.last(),200);QCOMPARE(b.last(),200);
+    QCOMPARE(unavailableGets,2);QCOMPARE(limitedGets,2);QTRY_COMPARE(http.activeConnections(),0);
+}
+
+void TuneScapeTests::testLiveMusicBrainzDiagnostics()
+{
+    if(qEnvironmentVariableIntValue("TUNESCAPE_TEST_MB_LIVE")!=1)
+        QSKIP("Opt-in public MusicBrainz diagnostic; use TUNESCAPE_TEST_MB_LIVE=1 and a new TUNESCAPE_MB_EVIDENCE_DIR.");
+    const auto destination=qEnvironmentVariable("TUNESCAPE_MB_EVIDENCE_DIR");QVERIFY(!destination.isEmpty());
+    QVERIFY2(!QFileInfo::exists(destination),"Use a new evidence directory; previous diagnostic data must remain intact.");
+    QVERIFY(QDir().mkpath(destination));
+    AppearanceGuard appearance;QTemporaryDir directory;QVERIFY(directory.isValid());TestHttpServer icy;QVERIFY(icy.listen());
+    auto resolver=std::make_unique<music_data::ResolverService>(new music_data::MusicBrainzClient,
+        new music_data::CoverArtClient,new music_data::ExternalLinksClient,nullptr,10000,directory.filePath("choices.json"));
+    QMainWindow window;Ui::MainWindow ui;ui.setupUi(&window);IconLoader images;TrackView view(&ui,nullptr,&images);view.setResolver(resolver.get());
+    RadioBrowserApi catalog({icy.url("/")},1500);FavoriteManager favorites;ControlledAudio audio;PlaybackController playback(audio);
+    RadioList list(&ui,&favorites,&catalog,&playback);list.setMainWindow(&window);
+    connect(&playback,&PlaybackController::sessionChanged,resolver.get(),&music_data::ResolverService::cancel);
+    connect(resolver.get(),&music_data::ResolverService::cleared,&view,&TrackView::clear);
+    connect(resolver.get(),&music_data::ResolverService::trackReady,&view,&TrackView::setTrack);
+    music_data::Track latest;bool settled=false,writeOk=true;QString folder,metadata;QFile trace;int sequence=0;qint64 backoff=0;
+    QJsonObject finalState;QJsonArray summaries;int jsonGets=0,imageGets=0,returnedRows=0;QJsonObject statuses,rejections;QSet<QString> accepted;QElapsedTimer elapsed;
+    QObject observers; // Disconnect before captured locals are destroyed, including an early QVERIFY return.
+    const auto log=[&](QJsonObject event){
+        if(!trace.isOpen())return;
+        const auto bytes=jsonBytes(event)+'\n';writeOk&=trace.write(bytes)==bytes.size();trace.flush();
+    };
+    connect(resolver.get(),&music_data::ResolverService::diagnostic,&observers,[&](auto,const auto &event){
+        log(event);if(event["phase"]=="result"){finalState=event;settled=event["stage"]=="idle";}
+        if(event["phase"]=="search-response"&&event["http"].toInt()==200&&event["error"].toString().isEmpty())returnedRows+=event["returned"].toInt();
+        if(event["phase"]=="candidate"){
+            const auto reason=event["reason"].toString();if(reason=="accepted")accepted.insert(event["recordingId"].toString());
+            else rejections[reason]=rejections[reason].toInt()+1;
+        }
+    });
+    connect(resolver.get(),&music_data::ResolverService::trackReady,&observers,[&](const auto &track){
+        latest=track;log({{"phase","gui"},{"artist",ui.artist->text()},{"title",ui.title->text()},{"album",ui.album->text()},
+            {"year",ui.year->text()},{"description",ui.description->toPlainText()},
+            {"recordingId",track.recordingId},{"releaseId",track.releaseId},{"releaseGroupId",track.releaseGroupId},{"coverUrl",track.coverUrl}});
+    });
+    const auto queues=resolver->findChildren<music_data::JsonRequestQueue *>();QCOMPARE(queues.size(),2);
+    connect(&images,&IconLoader::diagnostic,&observers,[&](const auto &event){++imageGets;log(event);});
+    for(auto *queue:queues)connect(queue,&music_data::JsonRequestQueue::diagnostic,&observers,[&](auto,const auto &event,const auto &body){
+        auto record=event;
+        if(event["phase"]=="http"){
+            ++jsonGets;const auto status=QString::number(event["http"].toInt());statuses[status]=statuses[status].toInt()+1;
+        }
+        if(!body.isEmpty()){
+            const auto filename=QString("http-%1.body.json").arg(++sequence,2,10,QChar('0'));
+            writeOk&=writeFixture(QDir(folder).filePath(filename),body);record["bodyFile"]=filename;
+        }
+        const QUrl url(event["url"].toString());
+        if(url.host()=="musicbrainz.org")backoff=qMax(backoff,qint64(event["backoffMs"].toDouble()));
+        log(record);
+    });
+    connect(&list,&RadioList::trackTitleReceived,&observers,[&](const auto &text){
+        metadata=text;const auto data=music_data::MusicBrainzClient::extractData(text);
+        log({{"phase","icy-normalized"},{"metadata",text},{"artist",data.artist},{"title",data.title}});
+    });
+    connect(&list,&RadioList::trackTitleReceived,resolver.get(),&music_data::ResolverService::resolveTrack);
+    icy.onRequest=[&](QTcpSocket *socket,const QByteArray &target){
+        if(QUrl::fromEncoded(target).path().startsWith("/json/")){
+            icy.respond(socket,"[]",2,"200 OK","application/json");socket->disconnectFromHost();
+        }
+    };
+    QList<QPair<QString,QString>> cases={
+        {"norman","Norman Brown - L.A. Chill"},{"bon-jovi","Bon Jovi - Keep the Faith"},
+        {"mimmo","Mimmo Amerelli - Alla consolle"},{"jeff","Jeff Golub - Turn Off the Lights"},
+        {"pedro",QString::fromUtf8("Jaxomy, Agatino Romero & Raffaella Carr\xc3\xa0 - Pedro")},
+        {"bonnie","Bonnie Tyler - Holding Out for a Hero"},{"la-lom","LA LOM - Santee Alley"},
+        {"kaska",QString::fromUtf8("Kaśka Sochacka / Kortez - Jak my")},{"breathe","breathe. - Darkest Days"},
+        {"vic","Vic Damone - Over the Rainbow"},{"raffaella",QString::fromUtf8("Raffaella Carrà - Tanti auguri")}};
+    const auto only=qEnvironmentVariable("TUNESCAPE_MB_CASE");
+    if(only=="norman-la")cases={{"norman-la","Norman Brown - LA Chill"}};
+    if(only=="norman-spaced")cases={{"norman-spaced","Norman Brown - L. A. Chill"}};
+    const auto customTitle=qEnvironmentVariable("TUNESCAPE_MB_TITLE"),customArtist=qEnvironmentVariable("TUNESCAPE_MB_ARTIST");
+    const auto customRaw=qEnvironmentVariable("TUNESCAPE_MB_RAW");
+    if(!customRaw.isEmpty()||!customTitle.isEmpty())cases={{only.isEmpty()?"custom":only,!customRaw.isEmpty()?customRaw:customArtist.isEmpty()?customTitle:customArtist+" - "+customTitle}};
+    window.show();ui.tabRadioListWidget->setCurrentWidget(ui.musicTab);
+    for(const auto &item:cases){
+        if(!only.isEmpty()&&only!=item.first)continue;
+        if(backoff>60000){summaries.append(QJsonObject{{"case",item.first},{"notRun","MusicBrainz Retry-After exceeds diagnostic wait budget"}});continue;}
+        if(backoff>0)QTest::qWait(int(backoff)+100);
+        backoff=0;latest={};settled=false;metadata.clear();finalState={};sequence=0;jsonGets=0;imageGets=0;statuses={};returnedRows=0;rejections={};accepted.clear();
+        QVERIFY(QRegularExpression("^[a-z0-9][a-z0-9_-]{0,63}$").match(item.first).hasMatch());
+        folder=QDir(destination).filePath(item.first);QVERIFY(QDir().mkpath(folder));trace.setFileName(QDir(folder).filePath("trace.jsonl"));
+        QVERIFY(trace.open(QIODevice::WriteOnly|QIODevice::NewOnly));
+        const auto raw="StreamTitle='"+item.second+"';";
+        log({{"phase","input"},{"source","controlled localhost ICY from user-supplied fields, not a captured broadcast"},{"rawIcy",raw},
+            {"qt",qVersion()},{"sslBuild",QSslSocket::sslLibraryBuildVersionString()},{"sslRuntime",QSslSocket::sslLibraryVersionString()}});
+        elapsed.start();const auto path="/live-"+item.first;playback.play(playbackStation("Controlled ICY diagnostic",icy.url(path)));audio.confirmPlaying();
+        QTRY_VERIFY(icy.client(path.toUtf8()));QVERIFY(respondIcy(icy.client(path.toUtf8()),raw.toUtf8()));
+        QTRY_COMPARE(metadata,item.second);
+        const bool finished=QTest::qWaitFor([&]{return settled;},35000);
+        const auto resolveMs=elapsed.elapsed();
+        const bool imageSettled=latest.coverUrl.isEmpty()||QTest::qWaitFor([&]{return !ui.description->toPlainText().contains("Loading cover image");},6000);
+        QCoreApplication::processEvents();
+        QJsonObject summary=finalState;summary["case"]=item.first;summary["input"]=item.second;summary["finished"]=finished;
+        summary["album"]=latest.album;summary["guiAlbum"]=ui.album->text();summary["guiTitle"]=ui.title->text();
+        summary["guiDescription"]=ui.description->toPlainText();summary["imageLoaded"]=ui.description->toPlainText().contains("Cover loaded.");
+        summary["imageSettled"]=imageSettled;
+        summary["resolveMs"]=resolveMs;summary["totalMs"]=elapsed.elapsed();summary["jsonHttpRequests"]=jsonGets;
+        summary["imageHttpRequests"]=imageGets;summary["httpRequests"]=jsonGets+imageGets;summary["jsonHttpStatuses"]=statuses;
+        summary["guiArtist"]=ui.artist->text();summary["albumCandidates"]=latest.albumCandidates.size();
+        summary["returnedRecordingRows"]=returnedRows;summary["distinctAcceptedRecordings"]=accepted.size();summary["rejections"]=rejections;
+        summaries.append(summary);log(summary);qInfo().noquote()<<jsonBytes(summary);
+        QCOMPARE(ui.album->text(),latest.album);playback.stop();QTRY_COMPARE(icy.activeConnections(),0);trace.close();
+        QVERIFY(writeOk);QVERIFY(writeFixture(QDir(destination).filePath("summary.json"),QJsonDocument(summaries).toJson(QJsonDocument::Indented)));
+    }
+    for(auto *queue:queues)disconnect(queue,nullptr,&observers,nullptr);
+    disconnect(resolver.get(),nullptr,&observers,nullptr);disconnect(&list,nullptr,&observers,nullptr);
+    resolver->cancel();QVERIFY(!summaries.isEmpty());
+}
+
+void TuneScapeTests::testIcyTrackFormats_data()
+{
+    QTest::addColumn<QString>("raw");QTest::addColumn<QString>("artist");QTest::addColumn<QString>("title");QTest::addColumn<bool>("valid");
+    QTest::newRow("standard")<<QString("Artist - Title")<<QString("Artist")<<QString("Title")<<true;
+    QTest::newRow("slash-credits")<<QString::fromUtf8("Kaśka Sochacka / Kortez - Jak my")<<QString::fromUtf8("Kaśka Sochacka / Kortez")<<QString("Jak my")<<true;
+    QTest::newRow("featured")<<QString("Artist feat. Guest - Title")<<QString("Artist feat. Guest")<<QString("Title")<<true;
+    QTest::newRow("band-slash")<<QString("AC/DC - Back in Black")<<QString("AC/DC")<<QString("Back in Black")<<true;
+    QTest::newRow("band-by")<<QString("Death by Stereo - Black Sheep")<<QString("Death by Stereo")<<QString("Black Sheep")<<true;
+    QTest::newRow("title-by")<<QString("Artist - Stand by Me")<<QString("Artist")<<QString("Stand by Me")<<true;
+    QTest::newRow("ambiguous-by")<<QString("Stand by Me")<<QString()<<QString("Stand by Me")<<true;
+    QTest::newRow("unconfirmed-by")<<QString("Over The Rainbow by Vic Damone")<<QString()<<QString("Over The Rainbow by Vic Damone")<<true;
+    QTest::newRow("classic-vic")<<QString("Over The Rainbow by Vic Damone - Classic Vinyl on walmradio.com")<<QString("Vic Damone")<<QString("Over The Rainbow")<<true;
+    QTest::newRow("classic-apostrophe")<<QString("Ain't No Mountain High Enough by Vikki Carr - Classic Vinyl on walmradio.com")<<QString("Vikki Carr")<<QString("Ain't No Mountain High Enough")<<true;
+    QTest::newRow("unicode")<<QString::fromUtf8("Raffaella Carrà — Tanti auguri")<<QString::fromUtf8("Raffaella Carrà")<<QString("Tanti auguri")<<true;
+    QTest::newRow("breathe-dot")<<QString("breathe. - Darkest Days")<<QString("breathe.")<<QString("Darkest Days")<<true;
+    QTest::newRow("apostrophe")<<QString::fromUtf8("Sinéad O’Connor - Nothing Compares 2 U")<<QString::fromUtf8("Sinéad O’Connor")<<QString("Nothing Compares 2 U")<<true;
+    QTest::newRow("title-only")<<QString("Only a title")<<QString()<<QString("Only a title")<<true;
+    QTest::newRow("advertisement")<<QString("Advertisement")<<QString()<<QString("Advertisement")<<false;
+    QTest::newRow("station-url")<<QString("Classic Vinyl on walmradio.com")<<QString()<<QString("Classic Vinyl on walmradio.com")<<false;
+    QTest::newRow("empty")<<QString()<<QString()<<QString()<<false;
+    const auto file=QFINDTESTDATA("fixtures/musicbrainz/classic-vinyl-icy.json");QVERIFY(!file.isEmpty());
+    const auto captured=QJsonDocument::fromJson(fileContents(file)).object();
+    QTest::newRow("captured-classic")<<captured["rawIcyBlock"].toString().section("StreamTitle='",1).section("';",0,0)
+        <<captured["artist"].toString()<<captured["title"].toString()<<true;
+}
+
+void TuneScapeTests::testIcyTrackFormats()
+{
+    QFETCH(QString,raw);QFETCH(QString,artist);QFETCH(QString,title);QFETCH(bool,valid);
+    const auto parsed=music_data::MusicBrainzClient::extractData(raw);
+    QCOMPARE(parsed.artist,artist);QCOMPARE(parsed.title,title);QCOMPARE(music_data::MusicBrainzClient::isValidTrack(parsed),valid);
+    AppearanceGuard appearance;TestHttpServer http;QVERIFY(http.listen());RadioBrowserApi api({http.url("/")},1500);
+    QMainWindow window;Ui::MainWindow ui;ui.setupUi(&window);FavoriteManager favorites;ControlledAudio audio;PlaybackController playback(audio);
+    RadioList list(&ui,&favorites,&api,&playback);QSignalSpy titles(&list,&RadioList::trackTitleReceived);
+    playback.play(playbackStation("Controlled ICY",http.url("/icy")));audio.confirmPlaying();QTRY_VERIFY(http.client("/icy"));
+    QVERIFY(respondIcy(http.client("/icy"),"StreamTitle='Seed - Track';"));QTRY_COMPARE(titles.size(),1);
+    const auto block=icyBlock("StreamTitle='"+raw.toUtf8()+"';");const auto split=block.size()/2;
+    QCOMPARE(http.client("/icy")->write(block.left(split)),split);QCoreApplication::processEvents();
+    QCOMPARE(http.client("/icy")->write(block.mid(split)),block.size()-split);QTRY_COMPARE(titles.size(),2);
+    QCOMPARE(titles.last().first().toString(),raw);QCOMPARE(ui.infoData->text(),raw); // Presentation keeps original ICY.
+    const auto actual=music_data::MusicBrainzClient::extractData(titles.last().first().toString());
+    QCOMPARE(actual.artist,artist);QCOMPARE(actual.title,title);playback.stop();QTRY_COMPARE(http.activeConnections(),0);
+}
+
+void TuneScapeTests::testResolverListeningSession()
+{
+    AppearanceGuard appearance;QTemporaryDir directory;QVERIFY(directory.isValid());TestHttpServer http;QVERIFY(http.listen());
+    auto resolver=std::make_unique<music_data::ResolverService>(new music_data::MusicBrainzClient(nullptr,http.url("/mb/"),300),
+        new music_data::CoverArtClient(nullptr,http.url("/cover/"),300),new music_data::ExternalLinksClient,nullptr,10000,directory.filePath("choices.json"));
+    QMainWindow window;Ui::MainWindow ui;ui.setupUi(&window);IconLoader images;TrackView view(&ui,nullptr,&images);
+    RadioBrowserApi catalog({http.url("/")},1500);FavoriteManager favorites;ControlledAudio audio;PlaybackController playback(audio);
+    RadioList list(&ui,&favorites,&catalog,&playback);
+    QSignalSpy updates(&list,&RadioList::trackTitleReceived);
+    connect(&playback,&PlaybackController::sessionChanged,resolver.get(),&music_data::ResolverService::cancel);
+    connect(&list,&RadioList::trackTitleReceived,resolver.get(),&music_data::ResolverService::resolveTrack);
+    connect(resolver.get(),&music_data::ResolverService::cleared,&view,&TrackView::clear);
+    connect(resolver.get(),&music_data::ResolverService::trackReady,&view,&TrackView::setTrack);
+    const QStringList names={"Track A","Track B","Late","Malformed","Timeout","No Cover","Cover Error","Unavailable","Rate Limited","Recovery"};
+    const auto id=[](int number){return QString("00000000-0000-0000-0000-%1").arg(number,12,10,QChar('0'));};
+    const auto data=[&](int index){auto r=recording(names[index]);r["id"]=id(100+index);
+        r["releases"]=QJsonArray{QJsonObject{{"id",id(200+index)},{"title","Album "+names[index]},
+            {"release-group",QJsonObject{{"id",id(300+index)},{"title","Album "+names[index]},{"primary-type","Album"}}}}};return r;};
+    music_data::Track latest;bool settled=false;int peakConnections=0,httpGets=0,cacheHits=0,cancelled=0;QJsonArray iterations;
+    QString expected;bool stale=false;QPointer<QTcpSocket> late;QJsonObject lastEvent;int jsonPeakBytes=0;
+    QObject observers;
+    connect(resolver.get(),&music_data::ResolverService::trackReady,&observers,[&](const auto &t){latest=t;if(t.title!=expected)stale=true;});
+    connect(resolver.get(),&music_data::ResolverService::diagnostic,&observers,[&](auto,const auto &event){if(event["phase"]=="result")settled=event["stage"]=="idle";});
+    const auto queues=resolver->findChildren<music_data::JsonRequestQueue *>();QCOMPARE(queues.size(),2);
+    for(auto *queue:queues)connect(queue,&music_data::JsonRequestQueue::diagnostic,&observers,[&](auto,const auto &e,const auto &){
+        if(e["phase"]=="http"){
+            ++httpGets;lastEvent=e;QVERIFY(e["cacheCost"].toInt()<=e["cacheLimit"].toInt());
+            QVERIFY(e["pendingJobs"].toInt()<=2);jsonPeakBytes=qMax(jsonPeakBytes,e["cacheCost"].toInt());
+        }else if(e["phase"]=="cache")++cacheHits;else if(e["phase"]=="cancelled")++cancelled;
+    });
+    http.onRequest=[&](QTcpSocket *socket,const QByteArray &target){
+        peakConnections=qMax(peakConnections,http.activeConnections());const auto url=QUrl::fromEncoded(target);const auto path=url.path();
+        if(path.startsWith("/icy/"))return;
+        if(path.startsWith("/json/")){http.respond(socket,"[]",2,"200 OK","application/json");socket->disconnectFromHost();return;}
+        QByteArray status="200 OK";QJsonObject json;
+        if(path=="/mb/recording"){
+            const auto query=QUrlQuery(url).queryItemValue("query",QUrl::FullyDecoded);int index=-1;
+            for(int i=0;i<names.size();++i)if(query.contains("recording:\""+names[i]+"\""))index=i;
+            QVERIFY(index>=0);
+            if(index==2){late=socket;return;}
+            if(index==4)return;
+            if(index==3){http.respond(socket,"{",1,"200 OK","application/json");socket->disconnectFromHost();return;}
+            if(index==7)status="503 Unavailable";
+            if(index==8)status="429 Limited";
+            json={{"count",1},{"offset",0},{"recordings",QJsonArray{data(index)}}};
+        }else if(path.startsWith("/mb/recording/")){
+            const int index=path.right(12).toInt()-100;QVERIFY(index>=0&&index<names.size());json=data(index);
+        }else if(path.startsWith("/mb/artist/"))json={{"relations",QJsonArray{}}};
+        else if(path.startsWith("/cover/")){
+            const int index=path.right(12).toInt()-200;
+            if(index==5)status="404 Missing";
+            if(index==6)status="503 Unavailable";
+            json={{"images",QJsonArray{QJsonObject{{"front",true},{"image",http.url(index==1?"/b.png":"/a.png").toString()}}}}};
+        }else if(path=="/a.png"||path=="/b.png"){
+            const auto bytes=imageFixture({80,80},path=="/a.png"?Qt::red:Qt::blue);http.respond(socket,bytes,bytes.size(),status,"image/png");socket->disconnectFromHost();return;
+        }else{QFAIL(qPrintable("Unexpected listening-test URL: "+path));}
+        const auto bytes=jsonBytes(json);http.respond(socket,bytes,bytes.size(),status,"application/json");socket->disconnectFromHost();
+    };
+    QElapsedTimer clock;clock.start();QString streamPath;
+    for(int i=0;i<100;++i){
+        const int index=i<7?i:i==48?7:i==98?8:i==99?9:i%2;
+        expected=names[index];settled=false;latest={};
+        if(i==0||i%10==0){streamPath=QString("/icy/%1").arg(i);playback.play(playbackStation("Station "+QString::number(i),http.url(streamPath)));audio.confirmPlaying();QTRY_VERIFY(http.client(streamPath.toUtf8()));
+            QVERIFY(respondIcy(http.client(streamPath.toUtf8()),("StreamTitle='Artist - "+expected+"';").toUtf8()));}
+        else{const auto bytes=icyBlock(("StreamTitle='Artist - "+expected+"';").toUtf8());QCOMPARE(http.client(streamPath.toUtf8())->write(bytes),bytes.size());}
+        if(index==2){QTRY_VERIFY(late);continue;}
+        QTRY_VERIFY_WITH_TIMEOUT(settled,42000);
+        if(index==3||index==4||index==7||index==8){
+            QCOMPARE(latest.metadataState,music_data::Track::MetadataState::RequestError);
+            if(index==4)QVERIFY(latest.metadataError.contains("timed out"));
+            if(index==8)QCOMPARE(lastEvent["http"].toInt(),429);
+        }else{
+            QCOMPARE(latest.recordingId,id(100+index));QCOMPARE(ui.album->text(),"Album "+expected);
+            if(index==5)QCOMPARE(latest.coverState,music_data::Track::CoverState::Unavailable);
+            else if(index==6)QCOMPARE(latest.coverState,music_data::Track::CoverState::RequestError);
+            else{const auto color=index==1?QColor(Qt::blue):QColor(Qt::red);QTRY_COMPARE(ui.cover->pixmap().toImage().pixelColor(0,0),color);}
+        }
+        if(i==3&&late){const auto bytes=jsonBytes(QJsonObject{{"count",1},{"recordings",QJsonArray{data(2)}}});if(late->state()==QAbstractSocket::ConnectedState){http.respond(late,bytes,bytes.size(),"200 OK","application/json");late->disconnectFromHost();}}
+        QVERIFY(!stale);QCOMPARE(ui.title->text(),expected);
+        iterations.append(QJsonObject{{"iteration",i+1},{"title",expected},{"recordingId",latest.recordingId},{"album",latest.album},
+            {"metadataState",int(latest.metadataState)},{"coverState",int(latest.coverState)},{"error",latest.metadataError},{"elapsedMs",clock.elapsed()}});
+    }
+    playback.stop();resolver->cancel();QTRY_COMPARE(http.activeConnections(),0);QVERIFY(!stale);QVERIFY(cacheHits>100);QVERIFY(cancelled>0);
+    QVERIFY(peakConnections<=5);QVERIFY(httpGets<40);QCOMPARE(resolver->findChildren<music_data::JsonRequestQueue *>().size(),2);
+    QCOMPARE(updates.size(),100);QCOMPARE(audio.attempts.size(),10);
+    const QJsonObject summary{{"changes",updates.size()},{"completed",iterations.size()},{"cancelledBeforeCompletion",1},{"stationChanges",audio.attempts.size()},
+        {"jsonHttpRequests",httpGets},{"cacheHits",cacheHits},
+        {"cancellations",cancelled},{"peakConnectionsIncludingIcy",peakConnections},{"peakJsonCacheCost",jsonPeakBytes},{"elapsedMs",clock.elapsed()},{"iterations",iterations}};
+    qInfo().noquote()<<jsonBytes(summary);
+    const auto output=qEnvironmentVariable("TUNESCAPE_LISTENING_EVIDENCE_FILE");
+    if(!output.isEmpty()){QVERIFY(!QFileInfo::exists(output));QVERIFY(writeFixture(output,QJsonDocument(summary).toJson(QJsonDocument::Indented)));}
+}
+
+void TuneScapeTests::testMetadataRetryAfter_data()
+{
+    QTest::addColumn<QByteArray>("header");QTest::addColumn<int>("seconds");
+    QTest::newRow("seconds")<<QByteArray("45")<<45;
+    QTest::newRow("http-date")<<QByteArray("http-date")<<44;
+    QTest::newRow("invalid")<<QByteArray("invalid")<<30;
+    QTest::newRow("negative")<<QByteArray("-10")<<30;
+}
+
+void TuneScapeTests::testMetadataRetryAfter()
+{
+    QFETCH(QByteArray,header);QFETCH(int,seconds);TestHttpServer http;QVERIFY(http.listen());
+    music_data::JsonRequestQueue queue(0,1500);QObject receiver;int completed=0;QDateTime retryDate;
+    http.onRequest=[&](QTcpSocket *socket,const QByteArray &){
+        auto value=header;
+        if(header=="http-date"){
+            retryDate=QDateTime::currentDateTimeUtc().addSecs(45);retryDate=retryDate.addMSecs(-retryDate.time().msec());
+            value=retryDate.toString("ddd, dd MMM yyyy HH:mm:ss 'GMT'").toLatin1();
+        }
+        const auto bytes="HTTP/1.1 503 Unavailable\r\nRetry-After: "+value+"\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}";
+        QCOMPARE(socket->write(bytes),bytes.size());socket->disconnectFromHost();
+    };
+    queue.request(http.url("/limited"),&receiver,1,[&](auto,const auto &r){QCOMPARE(r.status,503);++completed;});
+    QTRY_COMPARE(completed,1);QVERIFY(queue.backoffRemainingMs()>=(seconds-1)*1000);
+    if(retryDate.isValid())QVERIFY(queue.backoffRemainingMs()+25>=QDateTime::currentDateTimeUtc().msecsTo(retryDate));
+    queue.cancel();
+    queue.request(http.url("/new-track"),&receiver,2,[&](auto,const auto &){++completed;});
+    QTest::qWait(30);QCOMPARE(http.requestCount(),1);QCOMPARE(completed,1);queue.cancel();QTRY_COMPARE(http.activeConnections(),0);
+}
+
+void TuneScapeTests::testMetadataRedirect()
+{
+    TestHttpServer http;QVERIFY(http.listen());music_data::JsonRequestQueue queue(0,1500);QObject receiver;QSignalSpy trace(&queue,&music_data::JsonRequestQueue::diagnostic);
+    http.onRequest=[&](QTcpSocket *socket,const QByteArray &target){
+        if(target=="/redirect"){
+            const QByteArray bytes="HTTP/1.1 302 Found\r\nLocation: /final\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+            QCOMPARE(socket->write(bytes),bytes.size());socket->disconnectFromHost();
+        }else QVERIFY(http.respondJson(target,"{\"ok\":true}"));
+    };
+    int completed=0;const auto done=[&](auto,const auto &result){QCOMPARE(result.status,200);QVERIFY(result.data["ok"].toBool());++completed;};
+    queue.request(http.url("/redirect"),&receiver,1,done);QTRY_COMPARE(completed,1);QCOMPARE(http.requestCount(),2);
+    const auto event=trace.first()[1].toJsonObject();QCOMPARE(event["url"].toString(),http.url("/redirect").toString());
+    QCOMPARE(event["finalUrl"].toString(),http.url("/final").toString());QCOMPARE(event["redirects"].toArray().size(),1);
+    queue.request(http.url("/redirect"),&receiver,2,done);QTRY_COMPARE(completed,2);QCOMPARE(http.requestCount(),2);
+    QTRY_COMPARE(http.activeConnections(),0);
+}
+
+void TuneScapeTests::testLiveIcyDiagnostics()
+{
+    if(qEnvironmentVariableIntValue("TUNESCAPE_TEST_ICY_LIVE")!=1)QSKIP("Opt-in raw ICY capture; set TUNESCAPE_TEST_ICY_LIVE=1, TUNESCAPE_ICY_URL and a new TUNESCAPE_ICY_EVIDENCE_FILE.");
+    const QUrl url(qEnvironmentVariable("TUNESCAPE_ICY_URL"));
+    QVERIFY(url.isValid()&&(url.scheme()=="http"||url.scheme()=="https"));
+    const auto file=qEnvironmentVariable("TUNESCAPE_ICY_EVIDENCE_FILE");QVERIFY(!file.isEmpty());QVERIFY(!QFileInfo::exists(file));
+    StreamReader reader;QString block;QObject observer;
+    connect(&reader,&StreamReader::dataReceived,&observer,[&](auto,const auto &value){if(block.isEmpty())block=value;});
+    QElapsedTimer timer;timer.start();reader.startStreaming(url,1);
+    const bool captured=QTest::qWaitFor([&]{return !block.isEmpty();},20000);reader.stopStreaming();
+    const auto parsed=music_data::MusicBrainzClient::extractData(block.section("StreamTitle='",1).section("';",0,0));
+    const QJsonObject result{{"url",url.toString(QUrl::FullyEncoded)},{"captured",captured},{"elapsedMs",timer.elapsed()},
+        {"rawIcyBlock",block},{"parsedArtist",parsed.artist},{"parsedTitle",parsed.title},
+        {"qt",qVersion()},{"sslRuntime",QSslSocket::sslLibraryVersionString()}};
+    QVERIFY(writeFixture(file,QJsonDocument(result).toJson(QJsonDocument::Indented)));qInfo().noquote()<<jsonBytes(result);
 }
 
 QTEST_MAIN(TuneScapeTests)

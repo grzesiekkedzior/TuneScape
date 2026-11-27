@@ -62,6 +62,10 @@ include/theme.h
 include/trayicon.h
 include/WindowPresentation.h
 include/view/TrackView.h
+include/view/AlbumSelectionDialog.h
+src/view/AlbumSelectionDialog.cpp
+include/music_data/services/AlbumChoiceStore.h
+src/music_data/services/AlbumChoiceStore.cpp
 mainwindow.ui
 mini_player.ui
 res.qrc

@@ -14,14 +14,20 @@ namespace music_data {
 // Bounded JSON transport. One instance serves all requests to MusicBrainz.
 class JsonRequestQueue : public QObject
 {
+    Q_OBJECT
 public:
-    struct Result { QJsonObject data; QString error; int status = 0; };
+    struct Result { QJsonObject data; QString error; int status = 0; int networkError = 0; };
     using Completion = std::function<void(quint64, const Result &)>;
     explicit JsonRequestQueue(int spacingMs, int timeoutMs, QObject *parent = nullptr);
     ~JsonRequestQueue() override;
     void request(const QUrl &url, QObject *receiver, quint64 token, Completion completion);
     void cancel();
+    qint64 backoffRemainingMs() const;
     static QUrl withQuery(QUrl url, const QList<QPair<QString, QString>> &items);
+
+signals:
+    // Opt-in observation only; raw bytes are not retained in the cache or logged by default.
+    void diagnostic(quint64 token, const QJsonObject &event, const QByteArray &body);
 
 private:
     struct Subscriber { QPointer<QObject> receiver; quint64 token; Completion completion; };
