@@ -58,51 +58,19 @@ TrayIcon::TrayIcon(Ui::MainWindow *ui, QMainWindow &mainWindow, std::function<bo
     trayMenu = new QMenu(this);
 
     top = new QMenu(tr("Top"), trayMenu);
-    top->setIcon(QIcon(":/images/img/top.png"));
+    top->setIcon(Theme::menuIcon(":/images/img/top.png"));
 
     popular = new QMenu(tr("Popular"), trayMenu);
-    popular->setIcon(QIcon(":/images/img/popular.png"));
+    popular->setIcon(Theme::menuIcon(":/images/img/popular.png"));
 
     newRadio = new QMenu(tr("New"), trayMenu);
-    newRadio->setIcon(QIcon(":/images/img/new.png"));
-
-    const QString stationMenuStyle = QStringLiteral(R"(
-    QMenu {
-        padding: 2px;
-    }
-
-    QMenu::item {
-        min-height: 22px;
-        padding: 3px 22px 3px 8px;
-        margin: 1px 2px;
-        border-radius: 4px;
-    }
-
-    QMenu::item:selected {
-        background-color: palette(alternate-base);
-        color: palette(text);
-    }
-
-    QMenu::item:checked {
-        background-color: palette(highlight);
-        color: palette(highlighted-text);
-    }
-
-    QMenu::item:checked:selected {
-        background-color: palette(highlight);
-        color: palette(highlighted-text);
-    }
-)");
-
-    top->setStyleSheet(stationMenuStyle);
-    popular->setStyleSheet(stationMenuStyle);
-    newRadio->setStyleSheet(stationMenuStyle);
+    newRadio->setIcon(Theme::menuIcon(":/images/img/new.png"));
 
     setClearTimer();
     createNowPlayingPanel();
 
     playPauseAction = trayMenu->addAction(Theme::menuIcon(PlayIconPath), tr("Play"));
-    restoreAction = trayMenu->addAction(tr("Show TuneScape"));
+    restoreAction = trayMenu->addAction(Theme::menuIcon(":/images/img/fullscreen30.png"), tr("Show TuneScape"));
     restoreAction->setObjectName(QStringLiteral("restoreMainWindowAction"));
 
     exitAction = trayMenu->addAction(Theme::menuIcon(":/images/img/exit64.png"), tr("Exit"));

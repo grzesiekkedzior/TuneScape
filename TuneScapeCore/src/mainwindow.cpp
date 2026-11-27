@@ -287,7 +287,7 @@ void MainWindow::updateLayoutWidths()
     const int coverWidth = trackWidth - ui->nowPlayingLayout->contentsMargins().left()
         - ui->nowPlayingLayout->contentsMargins().right() - ui->nowPlayingScroll->verticalScrollBar()->sizeHint().width() - 4;
     // Keep room for the track text and station actions in a shorter window.
-    const int coverSize = qMin(coverWidth, qMax(160, height() - 485));
+    const int coverSize = qMin(coverWidth, qBound(160, height() - 485, 220));
     ui->cover->setFixedSize(coverSize, coverSize);
     for (auto *image : {ui->cover, ui->playerArtwork}) {
         QPainterPath clip;

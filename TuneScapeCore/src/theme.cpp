@@ -163,12 +163,8 @@ bool Theme::applyTheme(Type theme)
     else if (theme == Type::Classic) recordingColor = QColor("#cf0808");
     else if (theme == Type::Cyberpunk) recordingColor = QColor("#b80000");
     m_application.setProperty(RecordingColorProperty, recordingColor);
-    QColor menuColor;
-    if (theme == Type::Dark) menuColor = QColor("#ffffff");
-    else if (theme == Type::Classic) menuColor = QColor("#000000");
-    else if (theme == Type::Cyberpunk) menuColor = QColor("#e6fbff");
-    m_application.setProperty(MenuColorProperty, menuColor);
     const auto colors = shellColors(theme, m_application.palette());
+    m_application.setProperty(MenuColorProperty, colors.text);
     m_application.setProperty(PanelColorProperty, colors.text);
     m_application.setProperty(PanelRecordingColorProperty, colors.record);
     static const auto shell = loadStyleSheet(QStringLiteral(":/src/theme/MainWindow.qss"));

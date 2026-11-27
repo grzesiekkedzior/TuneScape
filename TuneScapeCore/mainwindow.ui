@@ -189,8 +189,10 @@
             <property name="rightMargin"><number>0</number></property>
             <property name="bottomMargin"><number>8</number></property>
             <item alignment="Qt::AlignHCenter"><widget class="QLabel" name="cover">
+             <property name="sizePolicy"><sizepolicy hsizetype="Ignored" vsizetype="Fixed"><horstretch>0</horstretch><verstretch>0</verstretch></sizepolicy></property>
              <property name="alignment"><set>Qt::AlignCenter</set></property>
              <property name="minimumSize"><size><width>160</width><height>160</height></size></property>
+             <property name="pixmap"><pixmap resource="res.qrc">:/images/img/cover.png</pixmap></property>
             </widget></item>
             <item><widget class="QLabel" name="title"><property name="wordWrap"><bool>true</bool></property></widget></item>
             <item><widget class="QLabel" name="artist"><property name="wordWrap"><bool>true</bool></property></widget></item>

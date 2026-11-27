@@ -23,6 +23,7 @@ Menu::Menu(Ui::MainWindow *ui, RadioList *radioList, FavoriteManager *favoriteMa
     exportRadioBrowserM3U->setIcon(Theme::menuIcon(":/images/img/playlist-27-32.png"));
 
     mainMenu->addAction(importPls);
+    mainMenu->addSeparator();
     mainMenu->addMenu(exportPls);
     exportPls->addAction(exportRadioBrowser);
     exportPls->addAction(exportRadioBrowserM3U);

@@ -14,7 +14,7 @@ TrackView::TrackView(Ui::MainWindow *ui, QObject *parent, IconLoader *images)
     : QObject(parent), m_cover(ui->cover), m_title(ui->title), m_artist(ui->artist),
       m_album(ui->album), m_year(ui->year), m_playerArtwork(ui->playerArtwork),
       m_stationArtwork(ui->infoLabel), m_links(ui->linksBrowser), m_description(ui->description),
-      m_images(images ? images : new IconLoader(this)), m_defaultCover(":/images/img/radio96x96.png")
+      m_images(images ? images : new IconLoader(this)), m_defaultCover(ui->cover->pixmap())
 {
     for (auto *label : {ui->title, ui->artist, ui->album, ui->year}) {
         label->setTextFormat(Qt::PlainText);
@@ -22,9 +22,6 @@ TrackView::TrackView(Ui::MainWindow *ui, QObject *parent, IconLoader *images)
         policy.setHorizontalPolicy(QSizePolicy::Ignored);
         label->setSizePolicy(policy);
     }
-    m_cover->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-    m_cover->setScaledContents(false);
-    m_cover->setAlignment(Qt::AlignCenter);
     m_cover->installEventFilter(this);
     m_description->viewport()->installEventFilter(this);
     m_links->viewport()->installEventFilter(this);
@@ -91,7 +88,6 @@ void TrackView::setTrack(const music_data::Track &track)
     m_coverUrl = track.coverUrl;
     m_coverImage = {};
     m_imageMessage.clear();
-    refreshArtwork();
     if (!m_images || track.coverUrl.isEmpty()) { renderDescription(); return; }
     m_imageMessage = tr("Loading cover image...");
     renderDescription();
@@ -126,9 +122,18 @@ void TrackView::refreshArtwork()
 {
     if (!m_cover) return;
     const bool hasCover = !m_coverImage.isNull();
-    const auto coverBounds = hasCover ? m_cover->contentsRect().size() : QSize(76, 76);
+    const auto coverBounds = m_cover->contentsRect().size();
     const auto &cover = hasCover ? m_coverImage : m_defaultCover;
-    m_cover->setPixmap(QIcon(cover).pixmap(coverBounds, m_cover->devicePixelRatioF()));
+    const auto dpr = m_cover->devicePixelRatioF();
+    if (cover.cacheKey() != m_displayedCoverKey || coverBounds != m_displayedCoverBounds
+        || dpr != m_displayedCoverDpr) {
+        auto scaled = cover.scaled(coverBounds * dpr, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        scaled.setDevicePixelRatio(dpr);
+        m_cover->setPixmap(scaled);
+        m_displayedCoverKey = cover.cacheKey();
+        m_displayedCoverBounds = coverBounds;
+        m_displayedCoverDpr = dpr;
+    }
     if (m_playerArtwork) {
         const auto stationImage = m_stationArtwork ? m_stationArtwork->pixmap() : QPixmap{};
         const auto &preview = hasCover ? m_coverImage : stationImage;

@@ -36,6 +36,9 @@ private:
     bool m_stationActive = false;
     QPixmap m_defaultCover;
     QPixmap m_coverImage;
+    qint64 m_displayedCoverKey = 0;
+    QSize m_displayedCoverBounds;
+    qreal m_displayedCoverDpr = 0;
     QString m_coverUrl, m_imageMessage;
     music_data::Track m_track;
     QPointer<music_data::ResolverService> m_resolver;

@@ -250,34 +250,6 @@ QComboBox QAbstractItemView {
     outline: none;
 }
 
-/* ----- QMenu ----- */
-
-QMenu {
-    border: 1px solid #00eaff;
-    background-color: #0d1019;
-    color: #e6fbff;
-    padding: 4px;
-}
-
-QMenu::item {
-    padding: 6px 24px;
-    background-color: transparent;
-}
-
-QMenu::item:selected {
-    background-color: #6f155f;
-    color: #ffffff;
-}
-
-QMenu::item:disabled {
-    color: #9298a7;
-}
-
-QMenu::separator {
-    height: 1px;
-    background-color: #ff2bd6;
-    margin: 4px 8px;
-}
 
 /* ----- QMenuBar ----- */
 

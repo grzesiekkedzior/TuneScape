@@ -737,18 +737,24 @@ void RadioList::showStationMenu(QTableView *view, const QPoint &position)
     const bool activeStation = m_playback->hasActiveSession() && m_playback->matches(station);
     const auto generation = m_playback->generation();
 
-    QAction *playAction = menu.addAction(activeStation ? tr("Stop") : tr("Play"));
+    static const auto playIcon = Theme::menuIcon(":/images/img/play30.png");
+    static const auto stopIcon = Theme::menuIcon(":/images/img/stop30.png");
+    static const auto addFavoriteIcon = Theme::menuIcon(":/images/img/bookmark-empty.png");
+    static const auto removeFavoriteIcon = Theme::menuIcon(":/images/img/bookmark-file.png");
+    static const auto detailsIcon = Theme::menuIcon(":/images/img/iconmonstr-info-48.png");
+    static const auto homepageIcon = Theme::menuIcon(":/images/img/globe.svg");
+
+    QAction *playAction = menu.addAction(activeStation ? stopIcon : playIcon,
+                                         activeStation ? tr("Stop") : tr("Play"));
 
     const bool favorite = isFavorite(station);
 
-    QAction *favoriteAction = menu.addAction(favorite ? tr("Remove from favorites")
-                                                      : tr("Add to favorites"));
-
-    QAction *detailsAction = menu.addAction(tr("Details"));
+    QAction *favoriteAction = menu.addAction(favorite ? removeFavoriteIcon : addFavoriteIcon,
+                                             favorite ? tr("Remove from favorites") : tr("Add to favorites"));
 
     menu.addSeparator();
-
-    QAction *openHomepageAction = menu.addAction(tr("Open homepage"));
+    QAction *detailsAction = menu.addAction(detailsIcon, tr("Details"));
+    QAction *openHomepageAction = menu.addAction(homepageIcon, tr("Open homepage"));
     openHomepageAction->setEnabled(!station.homepage.isEmpty());
 
     QAction *selectedAction = menu.exec(view->viewport()->mapToGlobal(position));

@@ -77,12 +77,32 @@ QWidget#centralwidget QPushButton:pressed:enabled, QWidget#centralwidget QToolBu
     color: @text;
 }
 QWidget#centralwidget QToolButton::menu-indicator { image: none; width: 0; height: 0; }
-QWidget#centralwidget QMenu {
+/* Popup menus share the shell palette, including Qt-rendered tray menus. */
+QMenu, QWidget#centralwidget QMenu {
     background: @surface;
     color: @text;
     border: 1px solid @line;
+    border-radius: 8px;
+    padding: 6px;
+    icon-size: 18px;
 }
-QWidget#centralwidget QMenu::item:selected { background: @selected; color: @text; }
+QMenu::item {
+    /* 186 content + 40 item padding + 14 frame and menu padding. */
+    min-width: 186px;
+    min-height: 36px;
+    padding: 0 24px 0 16px;
+    border-radius: 5px;
+    background: transparent;
+}
+QMenu::icon { position: relative; left: 8px; }
+QMenu::item:checked { background: @hover; }
+QMenu::item:selected:enabled { background: @selected; color: @text; }
+QMenu::item:disabled { color: @muted; }
+QMenu::separator {
+    height: 1px;
+    background: @line;
+    margin: 5px 8px;
+}
 QWidget#centralwidget QPushButton#playPause {
     background: @accent;
     border: 1px solid @accent;
