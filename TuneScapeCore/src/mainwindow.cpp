@@ -1,11 +1,11 @@
 #include "include/mainwindow.h"
+#include "include/AppVersion.h"
 #include <QHeaderView>
 #include <QActionGroup>
 #include <QFile>
 #include <QIcon>
 #include <QMenu>
 #include <QCloseEvent>
-#include <QGuiApplication>
 #include <QPainterPath>
 #include <QScreen>
 #include <QScrollBar>
@@ -18,6 +18,7 @@ MainWindow::MainWindow(Theme &theme, QWidget *parent, RadioBrowserApi *catalog, 
     , m_theme(theme)
 {
     ui->setupUi(this);
+    ui->brandVersion->setText(AppVersion::number());
     infoDialogApp();
     configureLayout();
     QMenu *themeMenu = new QMenu(ui->themeButton);
@@ -71,9 +72,10 @@ MainWindow::MainWindow(Theme &theme, QWidget *parent, RadioBrowserApi *catalog, 
     connect(&m_theme, &Theme::themeChanged, &country, &Country::updateThemeAppearance);
     updateNowPlayingSummary({});
 
-    if (const auto *screen = QGuiApplication::primaryScreen()) {
+    if (const auto *screen = this->screen()) {
         const auto available = screen->availableGeometry().size();
-        resize(qMin(1400, available.width() - 32), qMin(860, available.height() - 72));
+        const QSize clientArea = available - QSize(32, 72);
+        resize(size().boundedTo(clientArea).expandedTo(minimumSizeHint()));
     }
     updateLayoutWidths();
 }
@@ -282,8 +284,10 @@ void MainWindow::updateLayoutWidths()
     ui->stationLayout->setContentsMargins(edge, edge, edge, 14);
     ui->nowPlayingLayout->setContentsMargins(compact ? 12 : 24, edge, compact ? 12 : 24, 12);
     ui->serachInput->setMaximumWidth(qBound(100, width() / 5 - 28, 280));
-    const int coverSize = trackWidth - ui->nowPlayingLayout->contentsMargins().left()
+    const int coverWidth = trackWidth - ui->nowPlayingLayout->contentsMargins().left()
         - ui->nowPlayingLayout->contentsMargins().right() - ui->nowPlayingScroll->verticalScrollBar()->sizeHint().width() - 4;
+    // Keep room for the track text and station actions in a shorter window.
+    const int coverSize = qMin(coverWidth, qMax(160, height() - 485));
     ui->cover->setFixedSize(coverSize, coverSize);
     for (auto *image : {ui->cover, ui->playerArtwork}) {
         QPainterPath clip;
@@ -363,8 +367,10 @@ void MainWindow::infoDialogApp()
     licenseLabel->setWordWrap(true);
 
     aboutTuneScape = new QLabel;
+    aboutTuneScape->setObjectName("aboutTuneScape");
     aboutTuneScape->setText(
-        "<p style=\"font-size: 18pt; line-height: 1.5;\">TuneScape 6.0.0</p>"
+        QStringLiteral("<p style=\"font-size: 18pt; line-height: 1.5;\">TuneScape %1</p>")
+            .arg(AppVersion::number()) +
         "This is a free and open-source online radio player based on the "
         "<a href=\"https://www.radio-browser.info\">Radio Browser service</a>."
         "<br><br>"

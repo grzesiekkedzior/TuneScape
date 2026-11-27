@@ -29,6 +29,7 @@ src/trayicon.cpp
 src/WindowPresentation.cpp
 src/view/TrackView.cpp
 include/AppConfig.h
+include/AppVersion.h
 include/Country.h
 include/FavoriteManager.h
 include/IconLoader.h

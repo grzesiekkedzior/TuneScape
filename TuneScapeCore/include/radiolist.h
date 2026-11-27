@@ -18,7 +18,8 @@
 
 enum Stations { TOP, POPULAR, NEW, FAVORITE, SEARCH };
 
-class QProgressDialog;
+class QLabel;
+class QWidget;
 class QTableView;
 class QMainWindow;
 namespace Ui { class MainWindow; }
@@ -103,8 +104,8 @@ private:
     RadioBrowserApi::RequestId m_searchRequest = 0;
     RadioBrowserApi::RequestId m_detailsRequest = 0;
     RadioBrowserApi::RequestId m_progressRequest = 0;
-    QPointer<QProgressDialog> m_catalogProgress;
-    QString m_progressMessage;
+    QPointer<QWidget> m_catalogProgress;
+    QLabel *m_catalogProgressLabel = nullptr;
     QString m_detailsCodec;
     QString m_playbackStatus;
     QString m_trackTitle;

@@ -83,7 +83,6 @@ QWidget#centralwidget QMenu {
     border: 1px solid @line;
 }
 QWidget#centralwidget QMenu::item:selected { background: @selected; color: @text; }
-QWidget#centralwidget QProgressDialog { background: @surface; }
 QWidget#centralwidget QPushButton#playPause {
     background: @accent;
     border: 1px solid @accent;
@@ -215,3 +214,18 @@ QWidget#centralwidget QSlider::handle:horizontal {
 }
 QWidget#centralwidget QSlider::handle:horizontal:focus { border: 2px solid @accent; }
 QStatusBar#statusbar { background: @sidebar; color: @muted; }
+QStatusBar#statusbar QWidget#catalogProgress, QWidget#catalogProgress QLabel {
+    background: @sidebar;
+    color: @muted;
+}
+QStatusBar#statusbar::item { border: none; }
+QPushButton#cancelCatalogRequest {
+    background: @surface;
+    color: @text;
+    border: 1px solid @line;
+    border-radius: 5px;
+    padding: 2px 8px;
+}
+QPushButton#cancelCatalogRequest:hover, QPushButton#cancelCatalogRequest:focus {
+    border-color: @accent;
+}

@@ -1,5 +1,6 @@
 QT += core gui widgets network multimedia svg concurrent
 CONFIG += c++17
+include(version.pri)
 
 TUNESCAPE_CORE = $$PWD/TuneScapeCore
 INCLUDEPATH += $$quote($$TUNESCAPE_CORE)

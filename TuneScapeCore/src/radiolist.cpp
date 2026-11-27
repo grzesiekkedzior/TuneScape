@@ -6,7 +6,6 @@
 #include <QMenu>
 #include <QMessageBox>
 #include "include/jsonlistprocessor.h"
-#include <QProgressDialog>
 #include <QPersistentModelIndex>
 #include <QAbstractProxyModel>
 #include <QScopeGuard>
@@ -26,17 +25,25 @@ RadioList::RadioList(Ui::MainWindow *ui, FavoriteManager *favoriteManager, Radio
     , ui(ui)
     , m_catalog(catalog ? catalog : new RadioBrowserApi(this))
     , m_playback(playback ? playback : new PlaybackController(this))
-    , m_catalogProgress(new QProgressDialog(ui->centralwidget))
     , radioInfo(ui)
     , favoriteManager{favoriteManager}
     , iconLoader(this)
 {
     connect(ui->centralwidget, &QObject::destroyed, this, &RadioList::detachView);
-    m_catalogProgress->setWindowModality(Qt::NonModal);
-    m_catalogProgress->setWindowTitle(tr("Radio Browser"));
-    m_catalogProgress->setCancelButtonText(tr("Cancel"));
-    m_catalogProgress->setRange(0, 0);
-    connect(m_catalogProgress, &QProgressDialog::canceled, this, [this] {
+    m_catalogProgress = new QWidget(ui->statusbar);
+    m_catalogProgress->setObjectName("catalogProgress");
+    auto *progressLayout = new QHBoxLayout(m_catalogProgress);
+    progressLayout->setContentsMargins(0, 0, 6, 0);
+    m_catalogProgressLabel = new QLabel(m_catalogProgress);
+    m_catalogProgressLabel->setTextFormat(Qt::PlainText);
+    m_catalogProgressLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    progressLayout->addWidget(m_catalogProgressLabel, 1);
+    auto *cancel = new QPushButton(tr("Cancel"), m_catalogProgress);
+    cancel->setObjectName("cancelCatalogRequest");
+    progressLayout->addWidget(cancel);
+    m_catalogProgress->hide();
+    ui->statusbar->addPermanentWidget(m_catalogProgress, 1);
+    connect(cancel, &QPushButton::clicked, this, [this] {
         if (m_catalog)
             m_catalog->cancel(m_progressRequest);
     });
@@ -48,8 +55,7 @@ RadioList::RadioList(Ui::MainWindow *ui, FavoriteManager *favoriteManager, Radio
                 displayPlaylist();
         } else {
             cancelSearch();
-            if (currentPlaylistIndex >= Stations::TOP && currentPlaylistIndex <= Stations::NEW)
-                hideCatalogProgress(m_playlistRequests[currentPlaylistIndex]);
+            hideCatalogProgress(m_progressRequest);
         }
     });
 
@@ -142,10 +148,10 @@ RadioList::~RadioList()
 
 void RadioList::detachView()
 {
+    hideCatalogProgress(m_progressRequest);
     ui = nullptr;
     miniPlayer.hide();
     miniPlayer.setEnabled(false);
-    m_progressRequest = 0;
     if (m_playback) {
         disconnect(m_playback, nullptr, this, nullptr);
         disconnect(m_playback, nullptr, &playerUIController, nullptr);
@@ -195,13 +201,10 @@ void RadioList::showCatalogProgress(RadioBrowserApi::RequestId id, const QString
     if (!ui || !id || !m_catalogProgress)
         return;
     m_progressRequest = id;
-    m_progressMessage = message;
-    m_catalogProgress->setLabelText(message);
-    ui->statusbar->showMessage(message);
-    QTimer::singleShot(650, this, [this, id] {
-        if (ui && m_catalogProgress && m_progressRequest == id && ui->centralwidget->isVisible())
-            m_catalogProgress->show();
-    });
+    ui->statusbar->clearMessage();
+    m_catalogProgressLabel->setText(message);
+    m_catalogProgressLabel->setToolTip(message.toHtmlEscaped());
+    m_catalogProgress->show();
 }
 
 void RadioList::hideCatalogProgress(RadioBrowserApi::RequestId id)
@@ -209,12 +212,8 @@ void RadioList::hideCatalogProgress(RadioBrowserApi::RequestId id)
     if (!id || m_progressRequest != id)
         return;
     m_progressRequest = 0;
-    if (!ui || !m_catalogProgress)
-        return;
-    m_catalogProgress->hide();
-    if (ui->statusbar->currentMessage() == m_progressMessage)
-        ui->statusbar->clearMessage();
-    m_progressMessage.clear();
+    if (m_catalogProgress)
+        m_catalogProgress->hide();
 }
 
 void RadioList::showCatalogResult(RadioBrowserApi::RequestId id, const RadioBrowserApi::Result &result)
@@ -372,8 +371,7 @@ void RadioList::switchToPlaylist(Stations station)
             m_selections[currentPlaylistIndex] = selection;
     }
     cancelSearch();
-    for (auto id : m_playlistRequests)
-        hideCatalogProgress(id);
+    hideCatalogProgress(m_progressRequest);
     currentPlaylistIndex = station;
     displayPlaylist();
     if (station <= Stations::NEW)
@@ -693,8 +691,7 @@ void RadioList::searchStations()
     if (!ui || !m_catalog)
         return;
     cancelSearch();
-    for (auto id : m_playlistRequests)
-        hideCatalogProgress(id);
+    hideCatalogProgress(m_progressRequest);
     const auto endpoint = RadioBrowserApi::endpoint("json/stations/search", "name", ui->serachInput->text());
     allStations[Stations::SEARCH].clear();
     currentPlaylistIndex = Stations::SEARCH;

@@ -1,4 +1,5 @@
 #include "include/RadioBrowserApi.h"
+#include "include/AppVersion.h"
 
 #include <QJsonDocument>
 #include <QNetworkReply>
@@ -163,7 +164,7 @@ void RadioBrowserApi::startAttempt(RequestId id)
     const QUrl url = it->mirrors.at(it->nextMirror++).resolved(it->endpoint);
     QNetworkRequest request(url);
     request.setRawHeader("Accept", "application/json");
-    request.setRawHeader("User-Agent", "TuneScape/6.0");
+    request.setHeader(QNetworkRequest::UserAgentHeader, AppVersion::userAgent());
     auto *reply = m_network.get(request);
     it->reply = reply;
 

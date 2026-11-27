@@ -1,4 +1,5 @@
 #include "include/streamreader.h"
+#include "include/AppVersion.h"
 
 #include <QNetworkReply>
 #include <QNetworkRequest>
@@ -20,7 +21,7 @@ void StreamReader::startStreaming(const QUrl &url, quint64 generation)
         return;
 
     QNetworkRequest request(url);
-    request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("TuneScape/6.0"));
+    request.setHeader(QNetworkRequest::UserAgentHeader, AppVersion::userAgent());
     request.setRawHeader("Icy-MetaData", "1");
     auto *reply = m_manager.get(request);
     m_reply = reply;

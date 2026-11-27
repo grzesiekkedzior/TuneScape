@@ -1,4 +1,5 @@
 #include "include/music_data/clients/JsonRequestQueue.h"
+#include "include/AppVersion.h"
 #include <QDateTime>
 #include <QJsonDocument>
 #include <QJsonArray>
@@ -100,7 +101,8 @@ void JsonRequestQueue::pump()
     }
     const auto url = m_waiting.dequeue();
     QNetworkRequest request(url);
-    request.setRawHeader("User-Agent", "TuneScape/6.0 (https://github.com/grzesiekkedzior/TuneScape)");
+    request.setHeader(QNetworkRequest::UserAgentHeader,
+                      AppVersion::userAgent() + QStringLiteral(" (https://github.com/grzesiekkedzior/TuneScape)"));
     request.setRawHeader("Accept", "application/json");
     m_lastStart = m_clock.elapsed();
     const auto started=m_lastStart;

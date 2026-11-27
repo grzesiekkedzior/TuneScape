@@ -1,4 +1,5 @@
 #include "include/streamrecorder.h"
+#include "include/AppVersion.h"
 
 #include <QDir>
 #include <QFileInfo>
@@ -129,7 +130,7 @@ void StreamRecorder::startRecording(const QUrl &url, const QString &stationName,
     }
 
     QNetworkRequest request(url);
-    request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("TuneScape/6.0"));
+    request.setHeader(QNetworkRequest::UserAgentHeader, AppVersion::userAgent());
     request.setTransferTimeout(TransferTimeoutMs);
     auto *reply = m_manager.get(request);
     m_reply = reply;

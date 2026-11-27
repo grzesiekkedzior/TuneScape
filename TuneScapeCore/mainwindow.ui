@@ -2,7 +2,7 @@
 <ui version="4.0">
  <class>MainWindow</class>
  <widget class="QMainWindow" name="MainWindow">
-  <property name="geometry"><rect><x>0</x><y>0</y><width>1400</width><height>860</height></rect></property>
+  <property name="geometry"><rect><x>0</x><y>0</y><width>1180</width><height>740</height></rect></property>
   <property name="windowTitle"><string>TuneScape</string></property>
   <widget class="QWidget" name="centralwidget">
    <layout class="QVBoxLayout" name="shellLayout">
@@ -21,7 +21,7 @@
         <property name="scaledContents"><bool>true</bool></property>
        </widget></item>
        <item><widget class="QLabel" name="brandName"><property name="text"><string>TuneScape</string></property></widget></item>
-       <item><widget class="QLabel" name="brandVersion"><property name="text"><string>6.0</string></property></widget></item>
+       <item><widget class="QLabel" name="brandVersion"/></item>
        <item><spacer name="brandStretch"><property name="orientation"><enum>Qt::Horizontal</enum></property></spacer></item>
       </layout>
      </widget>

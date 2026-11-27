@@ -1,5 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
-project(TuneScape VERSION 6.0.0 LANGUAGES CXX)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION")
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" tunescape_version LIMIT_COUNT 1)
+project(TuneScape VERSION "${tunescape_version}" LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -19,11 +21,16 @@ set(CMAKE_AUTOUIC_SEARCH_PATHS "${core_dir}")
 function(tunescape_add_executable target)
     qt_add_executable(${target} ${ARGN} ${core_files})
     target_include_directories(${target} PRIVATE "${core_dir}")
+    target_compile_definitions(${target} PRIVATE TUNESCAPE_VERSION="${PROJECT_VERSION}")
     target_link_libraries(${target} PRIVATE
         Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Multimedia Qt6::Svg Qt6::Concurrent)
 endfunction()
 
 tunescape_add_executable(TuneScapeCore WIN32 "${core_dir}/src/main.cpp")
+if(WIN32)
+    configure_file("${core_dir}/windows-version.rc.in" windows-version.rc @ONLY)
+    target_sources(TuneScapeCore PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/windows-version.rc")
+endif()
 
 include(CTest)
 if(BUILD_TESTING)

@@ -14,6 +14,7 @@
 #include <QStandardItemModel>
 #include <QTableView>
 #include <QScrollBar>
+#include <QScreen>
 #include <QTableWidget>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -39,6 +40,7 @@
 #include <cmath>
 #include "ui_mainwindow.h"
 #include "include/AppConfig.h"
+#include "include/AppVersion.h"
 #include "include/Country.h"
 #include "include/jsonlistprocessor.h"
 #include "include/trayicon.h"
@@ -429,6 +431,8 @@ private slots:
     void testCatalogOutOfOrder();
     void testCatalogReceiverDestruction();
     void testCatalogListsDoNotOverwriteVisibleSelection();
+    void testCatalogLoadingLifecycle_data();
+    void testCatalogLoadingLifecycle();
     void testCatalogCountrySearchAndTabChange();
     void testCatalogSearchReplacementAndCancellation();
     void testCatalogStationDetailsIgnorePreviousRequest();
@@ -1442,7 +1446,7 @@ void TuneScapeTests::testRecordingForbidden()
     QTRY_COMPARE(server.activeConnections(), 0);
     QCOMPARE(server.requestCount("/denied"), 1);
     QCOMPARE(server.requestCount("/redirect"), redirect ? 1 : 0);
-    QVERIFY(server.request("/denied").contains("User-Agent: TuneScape/6.0\r\n"));
+    QVERIFY(server.request("/denied").contains("User-Agent: TuneScape/7.0.0\r\n"));
     recorder.stopRecording();
     QCOMPARE(failed.size(), 1);
     QCOMPARE(finished.size(), 0);
@@ -1771,16 +1775,87 @@ void TuneScapeTests::testCatalogListsDoNotOverwriteVisibleSelection()
     QVERIFY(popularIndex.isValid());
     emit ui.treeView->clicked(popularIndex);
 
+    auto *progress = window.findChild<QWidget *>("catalogProgress");
+    QVERIFY(progress && progress->isVisible());
+    QVERIFY(http.respondJson(top, "[{\"name\":\"Top station\"}]"));
+    QTRY_COMPARE(radioList.stations(TOP).size(), 1);
+    QVERIFY(progress->isVisible()); // Top must not close the indicator for Popular.
+
+    radioList.selectPlaylist(NEW);
+    QVERIFY(progress->isVisible());
+    radioList.selectPlaylist(FAVORITE);
+    QVERIFY(!progress->isVisible());
+    emit ui.treeView->clicked(popularIndex);
+    QVERIFY(progress->isVisible());
     QVERIFY(http.respondJson(popular, "[{\"name\":\"Popular station\"}]"));
     QTRY_COMPARE(radioList.stationModel().size(), 1);
+    QVERIFY(!progress->isVisible());
     QCOMPARE(radioList.stationModel().station(0).station, QString("Popular station"));
-    QVERIFY(http.respondJson(top, "[{\"name\":\"Top station\"}]"));
     QVERIFY(http.respondJson(newest, "[{\"name\":\"New station\"}]"));
     QTRY_COMPARE(lists.size(), 3);
     QCOMPARE(radioList.stationModel().station(0).station, QString("Popular station"));
     QCOMPARE(radioList.stations(Stations::NEW).first().station, QString("New station"));
     emit ui.treeView->clicked(tree->index(0, 0, library));
     QCOMPARE(radioList.stationModel().station(0).station, QString("Top station"));
+}
+
+void TuneScapeTests::testCatalogLoadingLifecycle_data()
+{
+    QTest::addColumn<QString>("outcome");
+    for (const auto *outcome : {"success", "error", "timeout", "cancel", "countries"})
+        QTest::newRow(outcome) << QString::fromLatin1(outcome);
+}
+
+void TuneScapeTests::testCatalogLoadingLifecycle()
+{
+    QFETCH(QString, outcome);
+    TestHttpServer http;
+    QVERIFY(http.listen());
+    RadioBrowserApi api({http.url("/")}, outcome == "timeout" ? 450 : 6000);
+    ControlledAudio audio;
+    PlaybackController playback(audio);
+    Theme theme(*qApp);
+    MainWindow window(theme, nullptr, &api, &playback);
+    window.show();
+    auto *ui = window.getUi();
+    const auto *progress = window.findChild<QWidget *>("catalogProgress");
+    const auto *list = window.findChild<RadioList *>();
+    QVERIFY(progress && list);
+    const QByteArray top = "/json/stations/topvote/20";
+    QTRY_VERIFY(http.client(top));
+    QVERIFY(progress->isVisible());
+    QVERIFY(http.request(top).contains("User-Agent: TuneScape/7.0.0\r\n"));
+    if (outcome == "success") {
+        const auto json = "[{\"name\":\"A long radio station name in the station browser\",\"favicon\":\""
+            + http.url("/pending-icon.png").toEncoded() + "\"}]";
+        QVERIFY(http.respondJson(top, json));
+        QTRY_COMPARE(list->stationModel().size(), 1);
+        QTRY_VERIFY(http.client("/pending-icon.png"));
+        QVERIFY(!progress->isVisible());
+        QTest::qWait(4200); // The old QProgressDialog's internal timer fired at 4000 ms.
+        QCOMPARE(http.client("/pending-icon.png")->state(), QAbstractSocket::ConnectedState);
+    } else if (outcome == "error") {
+        QVERIFY(http.respond(http.client(top), "{}", 2, "503 Unavailable", "application/json"));
+        http.client(top)->disconnectFromHost();
+        QTRY_VERIFY(ui->statusbar->currentMessage().contains("503"));
+    } else if (outcome == "cancel") {
+        auto *cancel = window.findChild<QPushButton *>("cancelCatalogRequest");
+        QVERIFY(cancel);
+        cancel->click();
+        QTRY_COMPARE(http.client(top)->state(), QAbstractSocket::UnconnectedState);
+    } else if (outcome == "countries") {
+        ui->countriesButton->click();
+        QTRY_VERIFY(http.client("/json/countries"));
+        QVERIFY(http.respondJson(top, "[{\"name\":\"Late Top\"}]"));
+        QTRY_COMPARE(list->stations(TOP).size(), 1);
+        QVERIFY(progress->isVisible());
+        QVERIFY(http.respondJson("/json/countries", "[{\"name\":\"Poland\",\"iso_3166_1\":\"PL\"}]"));
+        QTRY_COMPARE(ui->comboBox->count(), 1);
+    } else {
+        QTRY_VERIFY(ui->statusbar->currentMessage().contains("timed out"));
+    }
+    QTRY_VERIFY(!progress->isVisible());
+    QVERIFY(window.findChildren<QProgressDialog *>().isEmpty());
 }
 
 void TuneScapeTests::testCatalogCountrySearchAndTabChange()
@@ -1852,9 +1927,9 @@ void TuneScapeTests::testCatalogSearchReplacementAndCancellation()
         ui.serachInput->setText(name);
         emit ui.serachInput->returnPressed();
     };
-    auto *progress = window.findChild<QProgressDialog *>();
+    auto *progress = window.findChild<QWidget *>("catalogProgress");
     QVERIFY(progress);
-    auto *cancel = progress->findChild<QPushButton *>();
+    auto *cancel = progress->findChild<QPushButton *>("cancelCatalogRequest");
     QVERIFY(cancel);
 
     search("old");
@@ -3198,7 +3273,7 @@ void TuneScapeTests::testMetadataSessionCancellation()
     QVERIFY(lastTarget.contains("%2B"));
     const QUrlQuery query(QUrl::fromEncoded(lastTarget));
     QCOMPARE(query.queryItemValue("query", QUrl::FullyDecoded), QString("recording:\"Song: \\\"A+B\\\"\" AND artist:\"AC/DC & Friends\" AND NOT video:true AND NOT comment:live"));
-    QVERIFY(http.request(lastTarget).contains("User-Agent: TuneScape/6.0"));
+    QVERIFY(http.request(lastTarget).contains("User-Agent: TuneScape/7.0.0"));
     // Session teardown also cancels queued and active operations.
     resolver.reset();
     QTRY_COMPARE(http.activeConnections(), 0);
@@ -4220,6 +4295,10 @@ void TuneScapeTests::testBottomBarScaling()
     };
     RadioBrowserApi api({http.url("/")},1500); ControlledAudio audio; PlaybackController playback(audio); MainWindow window(theme,nullptr,&api,&playback);
     auto *ui=window.getUi(); auto *view=window.findChild<TrackView *>(); QVERIFY(view);
+    QCOMPARE(AppVersion::number(), QStringLiteral("7.0.0"));
+    QCOMPARE(ui->brandVersion->text(), AppVersion::number());
+    const auto *about = window.findChild<QLabel *>("aboutTuneScape");
+    QVERIFY(about && about->text().contains("TuneScape 7.0.0"));
     music_data::Track track;
     track.title = "An unusually long track title that wraps in the Now Playing panel";
     track.artist = "An unusually long artist name with several words";
@@ -4231,12 +4310,14 @@ void TuneScapeTests::testBottomBarScaling()
     const QList<QAbstractButton *> buttons = {ui->stop, ui->playPause, ui->favorite,
                                               ui->record, ui->volume, ui->previous, ui->next};
     window.show();
+    const auto available = window.screen()->availableGeometry().size() - QSize(32, 72);
+    QCOMPARE(window.size(), QSize(1180, 740).boundedTo(available).expandedTo(window.minimumSizeHint()));
     ui->recordLabel->setText("Recording: 123,456,789 bytes");
     view->setTrack(track);
     for(auto type:{Theme::Type::System,Theme::Type::Dark,Theme::Type::Classic,Theme::Type::Cyberpunk}) {
         QVERIFY(theme.applyTheme(type));
         QTRY_COMPARE(ui->cover->pixmap().toImage().pixelColor(0,0),QColor(Qt::blue));
-        for(int width:{1400,980,720}) {
+        for(int width:{1180,980,720}) {
             window.resize(width,660); QCoreApplication::processEvents(); ui->horizontalBarLayout->activate();
             QVERIFY2(window.width()<=width,qPrintable(QString("Window minimum exceeded %1: %2").arg(width).arg(window.width())));
             QList<QRect> occupied;

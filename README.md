@@ -1,6 +1,6 @@
 # TuneScape
 
-**A free and open-source internet radio player for Windows, built with C++ and Qt 6.**
+**TuneScape 7.0.0** is a free and open-source internet radio player for Windows, built with C++ and Qt 6.
 
 Browse thousands of stations from around the world, search by country, save your favorites, record streams and control playback directly from the Windows system tray.
 
@@ -18,7 +18,13 @@ Browse thousands of stations from around the world, search by country, save your
 - Record the currently playing radio stream locally.
 - Control playback and open Top, Popular, New and Favorite station lists from the system tray.
 - Use the compact **Now Playing** panel while the main window is minimized.
-- Choose from five interface themes: **System, Light, Dark, Classic and Cyberpunk**.
+- Choose from four interface themes: **System, Dark, Classic and Cyberpunk**.
+
+## What's new in 7.0.0
+
+- Three-panel layout with station browsing and a collapsible Now Playing panel.
+- Refreshed playback controls with separate Stop and Record buttons.
+- A smaller default window and an inline, cancellable Radio Browser loading indicator.
 
 ## What's new in 6.0.0
 
