@@ -8,7 +8,7 @@
 
 class QTableView;
 
-enum class Column { StationColumn, GenreColumn, CountryColumn, HomepageColumn, ColumnCount };
+enum class Column { StationColumn, GenreColumn, CountryColumn, HomepageColumn, BitrateColumn, ColumnCount };
 
 class RadioStationsModel : public QAbstractTableModel
 {

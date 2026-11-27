@@ -74,6 +74,13 @@ QVariant RadioStationsModel::data(const QModelIndex &index, int role) const
         return {};
 
     const RadioStation &station = m_stations.at(index.row());
+    if (role == Qt::ToolTipRole) {
+        QStringList details;
+        for (const auto &field : {station.station, station.genre, station.country, station.homepage})
+            if (!field.isEmpty())
+                details << field;
+        return QStringLiteral("<qt>%1</qt>").arg(details.join('\n').toHtmlEscaped().replace('\n', "<br>"));
+    }
 
     if (index.column() == static_cast<int>(Column::StationColumn)) {
         if (role == Qt::DecorationRole) {
@@ -104,6 +111,9 @@ QVariant RadioStationsModel::data(const QModelIndex &index, int role) const
     case Column::HomepageColumn:
         return QUrl(station.homepage).host();
 
+    case Column::BitrateColumn:
+        return station.bitrate > 0 ? tr("%1 kbps").arg(station.bitrate) : QStringLiteral("—");
+
     case Column::StationColumn:
     case Column::ColumnCount:
         break;
@@ -132,6 +142,9 @@ QVariant RadioStationsModel::headerData(int section, Qt::Orientation orientation
 
     case Column::HomepageColumn:
         return QStringLiteral("Homepage");
+
+    case Column::BitrateColumn:
+        return tr("Bitrate");
 
     case Column::ColumnCount:
         break;

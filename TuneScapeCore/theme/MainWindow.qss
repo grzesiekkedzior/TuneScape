@@ -1,0 +1,217 @@
+/* Shared shell. Theme supplies the color tokens, independent of the legacy window/dialog rules. */
+QWidget#centralwidget {
+    background: @background;
+    color: @text;
+}
+QWidget#centralwidget QWidget {
+    background: transparent;
+    color: @text;
+    selection-background-color: @selected;
+    selection-color: @text;
+}
+QWidget#centralwidget QFrame#brandBar, QWidget#centralwidget QFrame#sidebar,
+QWidget#centralwidget QFrame#playerBar {
+    background: @sidebar;
+}
+QWidget#centralwidget QFrame#brandBar { border: none; border-bottom: 1px solid @line; }
+QWidget#centralwidget QFrame#sidebar { border: none; border-right: 1px solid @line; }
+QWidget#centralwidget QFrame#sidebarDivider { border: none; background: @line; margin: 0 6px; }
+QWidget#centralwidget QFrame#playerBar {
+    border: 1px solid @line;
+    border-bottom: none;
+    border-top-left-radius: 12px;
+    border-top-right-radius: 12px;
+}
+QWidget#centralwidget QFrame#nowPlayingSidebar { border: none; border-left: 1px solid @line; }
+QWidget#centralwidget QFrame#stationPanel, QWidget#centralwidget QWidget#musicTab,
+QWidget#centralwidget QScrollArea#nowPlayingScroll {
+    background: @background;
+    border: none;
+}
+
+QWidget#centralwidget QLabel { border: none; padding: 0; }
+QLabel#brandName { font-size: 20px; font-weight: 700; }
+QLabel#brandVersion { font-size: 15px; }
+QLabel#pageTitle { font-size: 29px; font-weight: 700; }
+QLabel#nowPlayingTitle { font-size: 21px; font-weight: 650; }
+QLabel#title { font-size: 26px; font-weight: 700; margin-top: 4px; }
+QLabel#artist { font-size: 18px; }
+QLabel#album, QLabel#year { font-size: 15px; }
+QLabel#playerTitle { font-size: 17px; font-weight: 650; }
+QWidget#centralwidget QLabel#playerSubtitle, QWidget#centralwidget QLabel#album,
+QWidget#centralwidget QLabel#year, QWidget#centralwidget QLabel#brandVersion,
+QWidget#centralwidget QLabel#volumePercent {
+    color: @muted;
+}
+QWidget#centralwidget QLabel#cover, QWidget#centralwidget QLabel#playerArtwork {
+    border-radius: 10px;
+    background: @surface;
+}
+QWidget#centralwidget QLabel#streamBadge {
+    border-radius: 7px;
+    border: 1px solid @line;
+    background: @surface;
+    padding: 6px 8px;
+    color: @muted;
+    font-size: 13px;
+}
+QWidget#centralwidget QLabel#recordLabel { color: @record; font-size: 12px; }
+
+QWidget#centralwidget QPushButton, QWidget#centralwidget QToolButton {
+    background: @surface;
+    color: @text;
+    border: 1px solid @line;
+    border-radius: 8px;
+    padding: 0;
+}
+QWidget#centralwidget QPushButton:hover:enabled, QWidget#centralwidget QToolButton:hover:enabled {
+    background: @hover;
+    border-color: @accent;
+}
+QWidget#centralwidget QPushButton:focus, QWidget#centralwidget QToolButton:focus,
+QWidget#centralwidget QLineEdit:focus, QWidget#centralwidget QComboBox:focus {
+    border-color: @accent;
+}
+QWidget#centralwidget QPushButton:pressed:enabled, QWidget#centralwidget QToolButton:pressed:enabled {
+    background: @selected;
+    color: @text;
+}
+QWidget#centralwidget QToolButton::menu-indicator { image: none; width: 0; height: 0; }
+QWidget#centralwidget QMenu {
+    background: @surface;
+    color: @text;
+    border: 1px solid @line;
+}
+QWidget#centralwidget QMenu::item:selected { background: @selected; color: @text; }
+QWidget#centralwidget QProgressDialog { background: @surface; }
+QWidget#centralwidget QPushButton#playPause {
+    background: @accent;
+    border: 1px solid @accent;
+    border-radius: 31px;
+    color: white;
+}
+QWidget#centralwidget QPushButton#playPause:hover:enabled { border: 2px solid white; }
+QWidget#centralwidget QPushButton#playPause:pressed:enabled { border: 3px solid white; }
+QWidget#centralwidget QPushButton#playingStationInfo, QWidget#centralwidget QPushButton#chooseAlbumButton {
+    padding: 7px 10px;
+}
+QWidget#centralwidget QPushButton#volume {
+    background: transparent;
+    border-color: transparent;
+}
+
+QWidget#centralwidget QTreeView#treeView {
+    background: @sidebar;
+    border: none;
+    outline: none;
+    padding: 0;
+    font-size: 15px;
+}
+QWidget#centralwidget QTreeView#treeView::branch { background: transparent; }
+QWidget#centralwidget QTreeView#treeView::item,
+QWidget#centralwidget QPushButton#countriesButton,
+QWidget#centralwidget QPushButton#stationInfoButton,
+QWidget#centralwidget QPushButton#licensesButton {
+    height: 43px;
+    background: transparent;
+    color: @text;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    padding: 0 10px;
+    text-align: left;
+    font-size: 15px;
+}
+QWidget#centralwidget QTreeView#treeView::item:hover,
+QWidget#centralwidget QPushButton#countriesButton:hover,
+QWidget#centralwidget QPushButton#stationInfoButton:hover,
+QWidget#centralwidget QPushButton#licensesButton:hover {
+    background: @hover;
+}
+QWidget#centralwidget QTreeView#treeView::item:selected,
+QWidget#centralwidget QPushButton#countriesButton:checked,
+QWidget#centralwidget QPushButton#stationInfoButton:checked,
+QWidget#centralwidget QPushButton#licensesButton:checked {
+    color: @text;
+    background: @selected;
+    border-color: @accent;
+    border-left-width: 4px;
+    padding-left: 7px;
+}
+
+QWidget#centralwidget QLineEdit, QWidget#centralwidget QComboBox {
+    border: 1px solid @line;
+    border-radius: 8px;
+    background: @surface;
+    min-height: 24px;
+    padding: 7px 10px;
+    font-size: 14px;
+    placeholder-text-color: @muted;
+}
+QWidget#centralwidget QComboBox QAbstractItemView {
+    background: @surface;
+    border: 1px solid @line;
+}
+QWidget#centralwidget QTabWidget::pane { border: none; background: @background; }
+QWidget#centralwidget QTableView {
+    border: none;
+    background: @background;
+    alternate-background-color: @hover;
+    color: @text;
+    font-size: 15px;
+    outline: none;
+}
+QWidget#centralwidget QTableView::item { background: transparent; border: none; padding: 0; }
+QWidget#centralwidget QHeaderView { background: @surface; border-radius: 7px; }
+QWidget#centralwidget QHeaderView::section {
+    background: transparent;
+    color: @text;
+    border: none;
+    padding: 0 12px;
+    font-size: 14px;
+    font-weight: 500;
+}
+QWidget#centralwidget QTextBrowser {
+    border: none;
+    background: @background;
+    color: @muted;
+    font-size: 13px;
+}
+QWidget#centralwidget QTextBrowser#description {
+    border-top: 1px solid @line;
+    padding-top: 5px;
+}
+QWidget#centralwidget QScrollBar:vertical {
+    width: 8px;
+    background: transparent;
+    margin: 0;
+    border: none;
+}
+QWidget#centralwidget QScrollBar::handle:vertical {
+    background: @line;
+    border-radius: 4px;
+    min-height: 26px;
+    border: none;
+}
+QWidget#centralwidget QScrollBar::add-line:vertical,
+QWidget#centralwidget QScrollBar::sub-line:vertical { height: 0; }
+QWidget#centralwidget QScrollBar::add-page:vertical,
+QWidget#centralwidget QScrollBar::sub-page:vertical { background: none; }
+
+QWidget#centralwidget QSlider { background: transparent; border: none; }
+QWidget#centralwidget QSlider::groove:horizontal {
+    height: 5px;
+    border: none;
+    border-radius: 2px;
+    background: @line;
+}
+QWidget#centralwidget QSlider::sub-page:horizontal { background: @accent; border-radius: 2px; }
+QWidget#centralwidget QSlider::add-page:horizontal { background: @line; border-radius: 2px; }
+QWidget#centralwidget QSlider::handle:horizontal {
+    width: 13px;
+    margin: -5px 0;
+    border: 1px solid @accent;
+    border-radius: 7px;
+    background: white;
+}
+QWidget#centralwidget QSlider::handle:horizontal:focus { border: 2px solid @accent; }
+QStatusBar#statusbar { background: @sidebar; color: @muted; }

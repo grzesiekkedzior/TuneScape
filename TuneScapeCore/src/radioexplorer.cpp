@@ -1,16 +1,19 @@
 #include "include/radioexplorer.h"
+#include "include/theme.h"
 
-RadioExplorer::RadioExplorer(QWidget *parent) {}
+RadioExplorer::RadioExplorer(QWidget *parent)
+    : QObject(parent)
+{}
 
 RadioExplorer::RadioExplorer(Ui::MainWindow *ui)
     : ui(ui)
 {
-    itemModel = new QStandardItemModel;
+    itemModel = new QStandardItemModel(this);
     library = new QStandardItem(LIBRARY);
-    top = new QStandardItem(QIcon(":/images/img/top.png"), TOP);
-    popular = new QStandardItem(QIcon(":/images/img/popular.png"), POPULAR);
-    newRadios = new QStandardItem(QIcon(":/images/img/new.png"), NEW);
-    favorite = new QStandardItem(QIcon(":/images/img/favourite.png"), FAVORITE);
+    top = new QStandardItem(Theme::panelIcon(":/images/img/top.png"), TOP);
+    popular = new QStandardItem(Theme::panelIcon(":/images/img/popular.png"), POPULAR);
+    newRadios = new QStandardItem(Theme::panelIcon(":/images/img/new.png"), NEW);
+    favorite = new QStandardItem(Theme::panelIcon(":/images/img/favourite.png"), FAVORITE);
 }
 
 void RadioExplorer::setNotEditableTree()
@@ -41,7 +44,7 @@ void RadioExplorer::setBoldFont()
 void RadioExplorer::setModelView()
 {
     ui->treeView->setModel(itemModel);
-    ui->treeView->expandAll();
+    ui->treeView->setRootIndex(library->index());
 }
 
 void RadioExplorer::createMenu()

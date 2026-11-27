@@ -619,7 +619,7 @@ void RadioList::updateRecordButton(StreamRecorder::State state)
     using State = StreamRecorder::State;
     const bool active = state != State::Idle;
     const QString action = active ? tr("Stop recording") : tr("Start recording");
-    ui->record->setIcon(Theme::recordingIcon(active ? ":/images/img/stoprecord.png" : ":/images/img/red-save-32.png"));
+    ui->record->setIcon(Theme::panelRecordingIcon(active ? ":/images/img/stoprecord.png" : ":/images/img/record-button.svg"));
     ui->record->setToolTip(action);
     ui->record->setAccessibleName(action);
     ui->record->setEnabled(state != State::Stopping);
@@ -677,6 +677,7 @@ void RadioList::displayPlaylist()
         return;
     m_playlistDisplayPending = false;
     radioStationsModel->setStations(allStations[currentPlaylistIndex]);
+    emit playlistDisplayed(static_cast<Stations>(currentPlaylistIndex));
 }
 
 void RadioList::cancelSearch()

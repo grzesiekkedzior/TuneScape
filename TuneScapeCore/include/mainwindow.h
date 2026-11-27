@@ -57,7 +57,11 @@ private:
 
     void set_icon_btn();
     void start(RadioBrowserApi *catalog, PlaybackController *playback);
-    void resizeEvent(QResizeEvent *event);
+    void configureLayout();
+    void resizeEvent(QResizeEvent *event) override;
+    void updateLayoutWidths();
+    void updateNowPlayingSummary(const music_data::Track &track);
+    void setNowPlayingVisible(bool visible);
 
     void infoDialogApp();
 };

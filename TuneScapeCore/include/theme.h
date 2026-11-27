@@ -22,6 +22,8 @@ public:
     QColor playingRowColor() const;
     // Preserve the original monochrome glyph, with contrast and scaling supplied at paint time.
     static QIcon monochromeIcon(const QString &path, const QColor &foreground = {});
+    static QIcon panelIcon(const QString &path);
+    static QIcon panelRecordingIcon(const QString &path);
     static QIcon recordingIcon(const QString &path);
     static QIcon menuIcon(const QString &path);
 

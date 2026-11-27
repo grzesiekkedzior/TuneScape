@@ -58,6 +58,7 @@ public:
 
 signals:
     void trackTitleReceived(const QString &title);
+    void playlistDisplayed(Stations playlist);
     void stationImageChanged();
     void catalogPlaylistLoaded(Stations station);
 

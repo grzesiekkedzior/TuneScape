@@ -2,1244 +2,267 @@
 <ui version="4.0">
  <class>MainWindow</class>
  <widget class="QMainWindow" name="MainWindow">
-  <property name="geometry">
-   <rect>
-    <x>0</x>
-    <y>0</y>
-    <width>987</width>
-    <height>577</height>
-   </rect>
-  </property>
-  <property name="windowTitle">
-   <string>MainWindow</string>
-  </property>
+  <property name="geometry"><rect><x>0</x><y>0</y><width>1400</width><height>860</height></rect></property>
+  <property name="windowTitle"><string>TuneScape</string></property>
   <widget class="QWidget" name="centralwidget">
-   <property name="sizePolicy">
-    <sizepolicy hsizetype="Expanding" vsizetype="Ignored">
-     <horstretch>0</horstretch>
-     <verstretch>0</verstretch>
-    </sizepolicy>
-   </property>
-   <property name="minimumSize">
-    <size>
-     <width>0</width>
-     <height>70</height>
-    </size>
-   </property>
-   <layout class="QVBoxLayout" name="verticalLayout">
-    <property name="sizeConstraint">
-     <enum>QLayout::SizeConstraint::SetDefaultConstraint</enum>
-    </property>
-    <property name="topMargin">
-     <number>11</number>
-    </property>
+   <layout class="QVBoxLayout" name="shellLayout">
+    <property name="spacing"><number>0</number></property>
+    <property name="leftMargin"><number>0</number></property>
+    <property name="topMargin"><number>0</number></property>
+    <property name="rightMargin"><number>0</number></property>
+    <property name="bottomMargin"><number>0</number></property>
     <item>
-     <widget class="QSplitter" name="splitter">
-      <property name="sizePolicy">
-       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
-        <horstretch>0</horstretch>
-        <verstretch>0</verstretch>
-       </sizepolicy>
-      </property>
-      <property name="orientation">
-       <enum>Qt::Orientation::Horizontal</enum>
-      </property>
-      <property name="childrenCollapsible">
-       <bool>true</bool>
-      </property>
-      <widget class="QScrollArea" name="scrollTabArea">
-       <property name="enabled">
-        <bool>true</bool>
-       </property>
-       <property name="sizePolicy">
-        <sizepolicy hsizetype="Minimum" vsizetype="Expanding">
-         <horstretch>0</horstretch>
-         <verstretch>0</verstretch>
-        </sizepolicy>
-       </property>
-       <property name="minimumSize">
-        <size>
-         <width>180</width>
-         <height>0</height>
-        </size>
-       </property>
-       <property name="maximumSize">
-        <size>
-         <width>16777215</width>
-         <height>16777215</height>
-        </size>
-       </property>
-       <property name="baseSize">
-        <size>
-         <width>0</width>
-         <height>0</height>
-        </size>
-       </property>
-       <property name="styleSheet">
-        <string notr="true"/>
-       </property>
-       <property name="frameShape">
-        <enum>QFrame::Shape::NoFrame</enum>
-       </property>
-       <property name="frameShadow">
-        <enum>QFrame::Shadow::Plain</enum>
-       </property>
-       <property name="lineWidth">
-        <number>1</number>
-       </property>
-       <property name="sizeAdjustPolicy">
-        <enum>QAbstractScrollArea::SizeAdjustPolicy::AdjustIgnored</enum>
-       </property>
-       <property name="widgetResizable">
-        <bool>true</bool>
-       </property>
-       <widget class="QWidget" name="scrollAreaWidgetContents">
-        <property name="geometry">
-         <rect>
-          <x>0</x>
-          <y>0</y>
-          <width>180</width>
-          <height>480</height>
-         </rect>
-        </property>
-        <property name="sizePolicy">
-         <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
-          <horstretch>0</horstretch>
-          <verstretch>0</verstretch>
-         </sizepolicy>
-        </property>
-        <property name="styleSheet">
-         <string notr="true"/>
-        </property>
-        <layout class="QHBoxLayout" name="horizontalLayout_2">
-         <property name="spacing">
-          <number>0</number>
-         </property>
-         <property name="leftMargin">
-          <number>0</number>
-         </property>
-         <property name="topMargin">
-          <number>0</number>
-         </property>
-         <property name="rightMargin">
-          <number>0</number>
-         </property>
-         <property name="bottomMargin">
-          <number>0</number>
-         </property>
-         <item>
-          <widget class="QTabWidget" name="tabWidget">
-           <property name="sizePolicy">
-            <sizepolicy hsizetype="Preferred" vsizetype="Expanding">
-             <horstretch>0</horstretch>
-             <verstretch>0</verstretch>
-            </sizepolicy>
-           </property>
-           <property name="minimumSize">
-            <size>
-             <width>0</width>
-             <height>0</height>
-            </size>
-           </property>
-           <property name="maximumSize">
-            <size>
-             <width>16777215</width>
-             <height>16777215</height>
-            </size>
-           </property>
-           <property name="baseSize">
-            <size>
-             <width>0</width>
-             <height>0</height>
-            </size>
-           </property>
-           <property name="tabShape">
-            <enum>QTabWidget::TabShape::Rounded</enum>
-           </property>
-           <property name="currentIndex">
-            <number>0</number>
-           </property>
-           <property name="usesScrollButtons">
-            <bool>true</bool>
-           </property>
-           <widget class="QWidget" name="radioTab">
-            <property name="sizePolicy">
-             <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
-              <horstretch>0</horstretch>
-              <verstretch>0</verstretch>
-             </sizepolicy>
-            </property>
-            <attribute name="title">
-             <string>Radio</string>
-            </attribute>
-            <layout class="QVBoxLayout" name="verticalLayout_3">
-             <item>
-              <widget class="QTreeView" name="treeView">
-               <property name="enabled">
-                <bool>true</bool>
-               </property>
-               <property name="sizePolicy">
-                <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
-                 <horstretch>0</horstretch>
-                 <verstretch>0</verstretch>
-                </sizepolicy>
-               </property>
-               <property name="minimumSize">
-                <size>
-                 <width>0</width>
-                 <height>0</height>
-                </size>
-               </property>
-               <property name="styleSheet">
-                <string notr="true">background-color: transparent;</string>
-               </property>
-               <property name="frameShape">
-                <enum>QFrame::Shape::StyledPanel</enum>
-               </property>
-               <property name="lineWidth">
-                <number>1</number>
-               </property>
-               <property name="verticalScrollBarPolicy">
-                <enum>Qt::ScrollBarPolicy::ScrollBarAlwaysOff</enum>
-               </property>
-               <property name="sizeAdjustPolicy">
-                <enum>QAbstractScrollArea::SizeAdjustPolicy::AdjustToContentsOnFirstShow</enum>
-               </property>
-               <property name="autoExpandDelay">
-                <number>-1</number>
-               </property>
-               <property name="indentation">
-                <number>25</number>
-               </property>
-               <property name="rootIsDecorated">
-                <bool>false</bool>
-               </property>
-               <property name="itemsExpandable">
-                <bool>true</bool>
-               </property>
-               <property name="animated">
-                <bool>false</bool>
-               </property>
-               <property name="allColumnsShowFocus">
-                <bool>false</bool>
-               </property>
-               <property name="headerHidden">
-                <bool>true</bool>
-               </property>
-              </widget>
-             </item>
-             <item alignment="Qt::AlignmentFlag::AlignHCenter|Qt::AlignmentFlag::AlignVCenter">
-              <widget class="QLabel" name="infoLabel">
-               <property name="sizePolicy">
-                <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
-                 <horstretch>0</horstretch>
-                 <verstretch>0</verstretch>
-                </sizepolicy>
-               </property>
-               <property name="minimumSize">
-                <size>
-                 <width>150</width>
-                 <height>150</height>
-                </size>
-               </property>
-               <property name="maximumSize">
-                <size>
-                 <width>150</width>
-                 <height>150</height>
-                </size>
-               </property>
-               <property name="text">
-                <string/>
-               </property>
-               <property name="pixmap">
-                <pixmap resource="res.qrc">:/images/img/radio96x96.png</pixmap>
-               </property>
-               <property name="scaledContents">
-                <bool>true</bool>
-               </property>
-               <property name="alignment">
-                <set>Qt::AlignmentFlag::AlignCenter</set>
-               </property>
-               <property name="margin">
-                <number>16</number>
-               </property>
-              </widget>
-             </item>
-             <item>
-              <widget class="QLabel" name="infoData">
-               <property name="font">
-                <font>
-                 <bold>true</bold>
-                </font>
-               </property>
-               <property name="text">
-                <string/>
-               </property>
-               <property name="scaledContents">
-                <bool>true</bool>
-               </property>
-               <property name="alignment">
-                <set>Qt::AlignmentFlag::AlignCenter</set>
-               </property>
-               <property name="wordWrap">
-                <bool>true</bool>
-               </property>
-              </widget>
-             </item>
-            </layout>
-           </widget>
-           <widget class="QWidget" name="infoTab">
-            <attribute name="title">
-             <string>Info</string>
-            </attribute>
-            <layout class="QVBoxLayout" name="verticalLayout_5">
-             <item>
-              <widget class="QLabel" name="radioIcon">
-               <property name="minimumSize">
-                <size>
-                 <width>0</width>
-                 <height>150</height>
-                </size>
-               </property>
-               <property name="maximumSize">
-                <size>
-                 <width>150</width>
-                 <height>150</height>
-                </size>
-               </property>
-               <property name="text">
-                <string/>
-               </property>
-               <property name="pixmap">
-                <pixmap resource="res.qrc">:/images/img/radio96x96.png</pixmap>
-               </property>
-               <property name="scaledContents">
-                <bool>true</bool>
-               </property>
-               <property name="alignment">
-                <set>Qt::AlignmentFlag::AlignCenter</set>
-               </property>
-               <property name="margin">
-                <number>16</number>
-               </property>
-              </widget>
-             </item>
-             <item>
-              <widget class="QTableWidget" name="tableWidget">
-               <property name="sizePolicy">
-                <sizepolicy hsizetype="Ignored" vsizetype="Expanding">
-                 <horstretch>0</horstretch>
-                 <verstretch>0</verstretch>
-                </sizepolicy>
-               </property>
-               <property name="minimumSize">
-                <size>
-                 <width>0</width>
-                 <height>0</height>
-                </size>
-               </property>
-               <property name="maximumSize">
-                <size>
-                 <width>16777215</width>
-                 <height>16777215</height>
-                </size>
-               </property>
-               <property name="baseSize">
-                <size>
-                 <width>152</width>
-                 <height>0</height>
-                </size>
-               </property>
-               <property name="frameShadow">
-                <enum>QFrame::Shadow::Sunken</enum>
-               </property>
-               <property name="lineWidth">
-                <number>1</number>
-               </property>
-               <property name="midLineWidth">
-                <number>0</number>
-               </property>
-               <property name="editTriggers">
-                <set>QAbstractItemView::EditTrigger::AnyKeyPressed</set>
-               </property>
-               <property name="showGrid">
-                <bool>false</bool>
-               </property>
-               <property name="columnCount">
-                <number>2</number>
-               </property>
-               <attribute name="horizontalHeaderCascadingSectionResizes">
-                <bool>false</bool>
-               </attribute>
-               <attribute name="horizontalHeaderDefaultSectionSize">
-                <number>67</number>
-               </attribute>
-               <attribute name="horizontalHeaderStretchLastSection">
-                <bool>true</bool>
-               </attribute>
-               <attribute name="verticalHeaderVisible">
-                <bool>false</bool>
-               </attribute>
-               <attribute name="verticalHeaderMinimumSectionSize">
-                <number>25</number>
-               </attribute>
-               <attribute name="verticalHeaderDefaultSectionSize">
-                <number>25</number>
-               </attribute>
-               <attribute name="verticalHeaderHighlightSections">
-                <bool>true</bool>
-               </attribute>
-               <attribute name="verticalHeaderShowSortIndicator" stdset="0">
-                <bool>false</bool>
-               </attribute>
-               <attribute name="verticalHeaderStretchLastSection">
-                <bool>false</bool>
-               </attribute>
-               <row>
-                <property name="text">
-                 <string>Nowy wiersz</string>
-                </property>
-               </row>
-               <row>
-                <property name="text">
-                 <string>1</string>
-                </property>
-               </row>
-               <row>
-                <property name="text">
-                 <string>2</string>
-                </property>
-               </row>
-               <row>
-                <property name="text">
-                 <string>3</string>
-                </property>
-               </row>
-               <row>
-                <property name="text">
-                 <string>4</string>
-                </property>
-               </row>
-               <row>
-                <property name="text">
-                 <string>5</string>
-                </property>
-               </row>
-               <row>
-                <property name="text">
-                 <string>7</string>
-                </property>
-               </row>
-               <row>
-                <property name="text">
-                 <string>8</string>
-                </property>
-               </row>
-               <row>
-                <property name="text">
-                 <string>9</string>
-                </property>
-               </row>
-               <column>
-                <property name="text">
-                 <string>name</string>
-                </property>
-                <property name="font">
-                 <font>
-                  <bold>true</bold>
-                 </font>
-                </property>
-               </column>
-               <column>
-                <property name="text">
-                 <string>value</string>
-                </property>
-                <property name="font">
-                 <font>
-                  <bold>true</bold>
-                 </font>
-                </property>
-               </column>
-               <item row="0" column="0">
-                <property name="text">
-                 <string>station</string>
-                </property>
-                <property name="flags">
-                 <set>ItemIsEnabled</set>
-                </property>
-               </item>
-               <item row="0" column="1">
-                <property name="text">
-                 <string/>
-                </property>
-               </item>
-               <item row="1" column="0">
-                <property name="text">
-                 <string>country</string>
-                </property>
-                <property name="flags">
-                 <set>ItemIsEnabled</set>
-                </property>
-               </item>
-               <item row="2" column="0">
-                <property name="text">
-                 <string>state</string>
-                </property>
-                <property name="flags">
-                 <set>ItemIsEnabled</set>
-                </property>
-               </item>
-               <item row="3" column="0">
-                <property name="text">
-                 <string>language</string>
-                </property>
-                <property name="flags">
-                 <set>ItemIsEnabled</set>
-                </property>
-               </item>
-               <item row="4" column="0">
-                <property name="text">
-                 <string>votes</string>
-                </property>
-                <property name="flags">
-                 <set>ItemIsEnabled</set>
-                </property>
-               </item>
-               <item row="5" column="0">
-                <property name="text">
-                 <string>codec</string>
-                </property>
-                <property name="flags">
-                 <set>ItemIsEnabled</set>
-                </property>
-               </item>
-               <item row="6" column="0">
-                <property name="text">
-                 <string>bitrate</string>
-                </property>
-                <property name="flags">
-                 <set>ItemIsEnabled</set>
-                </property>
-               </item>
-               <item row="7" column="0">
-                <property name="text">
-                 <string>24h clickcount</string>
-                </property>
-                <property name="flags">
-                 <set>ItemIsEnabled</set>
-                </property>
-               </item>
-               <item row="8" column="0">
-                <property name="text">
-                 <string>clicktrend</string>
-                </property>
-                <property name="flags">
-                 <set>ItemIsEnabled</set>
-                </property>
-               </item>
-              </widget>
-             </item>
-            </layout>
-           </widget>
-          </widget>
-         </item>
-        </layout>
-       </widget>
-      </widget>
-      <widget class="QScrollArea" name="scrollStackArea">
-       <property name="sizePolicy">
-        <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
-         <horstretch>1</horstretch>
-         <verstretch>0</verstretch>
-        </sizepolicy>
-       </property>
-       <property name="styleSheet">
-        <string notr="true"/>
-       </property>
-       <property name="frameShape">
-        <enum>QFrame::Shape::NoFrame</enum>
-       </property>
-       <property name="sizeAdjustPolicy">
-        <enum>QAbstractScrollArea::SizeAdjustPolicy::AdjustIgnored</enum>
-       </property>
-       <property name="widgetResizable">
-        <bool>true</bool>
-       </property>
-       <widget class="QWidget" name="scrollTabAreaWidgetContents">
-        <property name="geometry">
-         <rect>
-          <x>0</x>
-          <y>0</y>
-          <width>780</width>
-          <height>480</height>
-         </rect>
-        </property>
-        <property name="sizePolicy">
-         <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
-          <horstretch>0</horstretch>
-          <verstretch>0</verstretch>
-         </sizepolicy>
-        </property>
-        <layout class="QHBoxLayout" name="horizontalLayout_3">
-         <property name="spacing">
-          <number>5</number>
-         </property>
-         <property name="leftMargin">
-          <number>0</number>
-         </property>
-         <property name="topMargin">
-          <number>0</number>
-         </property>
-         <property name="rightMargin">
-          <number>0</number>
-         </property>
-         <property name="bottomMargin">
-          <number>0</number>
-         </property>
-         <item>
-          <widget class="QTabWidget" name="tabRadioListWidget">
-           <property name="enabled">
-            <bool>true</bool>
-           </property>
-           <property name="sizePolicy">
-            <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
-             <horstretch>0</horstretch>
-             <verstretch>0</verstretch>
-            </sizepolicy>
-           </property>
-           <property name="styleSheet">
-            <string notr="true">selection-background-color: rgb(221, 234, 255);
-selection-color: rgb(4, 4, 4);</string>
-           </property>
-           <property name="currentIndex">
-            <number>0</number>
-           </property>
-           <widget class="QWidget" name="listTab">
-            <attribute name="title">
-             <string>List</string>
-            </attribute>
-            <layout class="QVBoxLayout" name="verticalLayout_2">
-             <item>
-              <widget class="QTableView" name="tableView">
-               <property name="styleSheet">
-                <string notr="true">padding: 0px; margin: 0px;</string>
-               </property>
-               <property name="midLineWidth">
-                <number>0</number>
-               </property>
-               <property name="verticalScrollBarPolicy">
-                <enum>Qt::ScrollBarPolicy::ScrollBarAsNeeded</enum>
-               </property>
-               <property name="horizontalScrollBarPolicy">
-                <enum>Qt::ScrollBarPolicy::ScrollBarAsNeeded</enum>
-               </property>
-               <property name="sizeAdjustPolicy">
-                <enum>QAbstractScrollArea::SizeAdjustPolicy::AdjustIgnored</enum>
-               </property>
-               <property name="editTriggers">
-                <set>QAbstractItemView::EditTrigger::NoEditTriggers</set>
-               </property>
-               <property name="alternatingRowColors">
-                <bool>false</bool>
-               </property>
-               <property name="selectionMode">
-                <enum>QAbstractItemView::SelectionMode::ContiguousSelection</enum>
-               </property>
-               <property name="selectionBehavior">
-                <enum>QAbstractItemView::SelectionBehavior::SelectRows</enum>
-               </property>
-               <property name="showGrid">
-                <bool>false</bool>
-               </property>
-               <property name="gridStyle">
-                <enum>Qt::PenStyle::SolidLine</enum>
-               </property>
-               <property name="wordWrap">
-                <bool>false</bool>
-               </property>
-               <attribute name="horizontalHeaderDefaultSectionSize">
-                <number>140</number>
-               </attribute>
-               <attribute name="horizontalHeaderHighlightSections">
-                <bool>false</bool>
-               </attribute>
-               <attribute name="horizontalHeaderStretchLastSection">
-                <bool>true</bool>
-               </attribute>
-               <attribute name="verticalHeaderVisible">
-                <bool>false</bool>
-               </attribute>
-              </widget>
-             </item>
-            </layout>
-           </widget>
-           <widget class="QWidget" name="listCountries">
-            <attribute name="title">
-             <string>Countries</string>
-            </attribute>
-            <layout class="QVBoxLayout" name="verticalLayout_9">
-             <item>
-              <layout class="QVBoxLayout" name="coutriesLayout">
-               <item>
-                <widget class="QComboBox" name="comboBox">
-                 <property name="currentText">
-                  <string/>
-                 </property>
-                 <property name="placeholderText">
-                  <string>choose a country</string>
-                 </property>
-                </widget>
-               </item>
-               <item>
-                <widget class="QLabel" name="worldImage">
-                 <property name="text">
-                  <string/>
-                 </property>
-                </widget>
-               </item>
-               <item>
-                <widget class="QTableView" name="tableOfCoutries">
-                 <property name="styleSheet">
-                  <string notr="true">QTableWidget::item { padding: 2px; }</string>
-                 </property>
-                 <property name="editTriggers">
-                  <set>QAbstractItemView::EditTrigger::NoEditTriggers</set>
-                 </property>
-                 <property name="selectionMode">
-                  <enum>QAbstractItemView::SelectionMode::ContiguousSelection</enum>
-                 </property>
-                 <property name="selectionBehavior">
-                  <enum>QAbstractItemView::SelectionBehavior::SelectRows</enum>
-                 </property>
-                 <property name="showGrid">
-                  <bool>false</bool>
-                 </property>
-                 <property name="wordWrap">
-                  <bool>false</bool>
-                 </property>
-                 <attribute name="horizontalHeaderVisible">
-                  <bool>true</bool>
-                 </attribute>
-                 <attribute name="horizontalHeaderHighlightSections">
-                  <bool>false</bool>
-                 </attribute>
-                 <attribute name="horizontalHeaderShowSortIndicator" stdset="0">
-                  <bool>true</bool>
-                 </attribute>
-                 <attribute name="horizontalHeaderStretchLastSection">
-                  <bool>true</bool>
-                 </attribute>
-                 <attribute name="verticalHeaderVisible">
-                  <bool>false</bool>
-                 </attribute>
-                 <attribute name="verticalHeaderDefaultSectionSize">
-                  <number>30</number>
-                 </attribute>
-                 <attribute name="verticalHeaderHighlightSections">
-                  <bool>false</bool>
-                 </attribute>
-                </widget>
-               </item>
-              </layout>
-             </item>
-            </layout>
-           </widget>
-           <widget class="QWidget" name="musicTab">
-            <attribute name="title">
-             <string>Now Playing</string>
-            </attribute>
-            <layout class="QVBoxLayout" name="verticalLayout_8">
-             <item>
-              <widget class="QWidget" name="topSection" native="true">
-               <layout class="QVBoxLayout" name="verticalLayout_11">
-                <item>
-                 <widget class="QScrollArea" name="scrollArea_2">
-                  <property name="widgetResizable">
-                   <bool>true</bool>
-                  </property>
-                  <widget class="QWidget" name="scrollAreaWidgetContents_2">
-                   <property name="geometry">
-                    <rect>
-                     <x>0</x>
-                     <y>0</y>
-                     <width>730</width>
-                     <height>397</height>
-                    </rect>
-                   </property>
-                   <layout class="QVBoxLayout" name="verticalLayout_12">
-                    <item>
-                     <widget class="QSplitter" name="splitter_2">
-                      <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Maximum"><horstretch>0</horstretch><verstretch>0</verstretch></sizepolicy></property>
-                      <property name="orientation">
-                       <enum>Qt::Orientation::Horizontal</enum>
-                      </property>
-                      <widget class="QLabel" name="cover">
-                       <property name="minimumSize">
-                        <size><width>160</width><height>160</height></size>
-                       </property>
-                       <property name="maximumSize">
-                        <size>
-                         <width>224</width>
-                         <height>224</height>
-                        </size>
-                       </property>
-                       <property name="text">
-                        <string/>
-                       </property>
-                       <property name="scaledContents">
-                        <bool>false</bool>
-                       </property>
-                      </widget>
-                      <widget class="QWidget" name="metaContainer" native="true">
-                       <layout class="QVBoxLayout" name="verticalLayout_10">
-                        <item>
-                         <widget class="QLabel" name="title">
-                          <property name="font">
-                           <font>
-                            <pointsize>14</pointsize>
-                            <bold>true</bold>
-                           </font>
-                          </property>
-                          <property name="text">
-                           <string/>
-                          </property>
-                          <property name="wordWrap">
-                           <bool>true</bool>
-                          </property>
-                         </widget>
-                        </item>
-                        <item>
-                         <widget class="QLabel" name="artist">
-                          <property name="font">
-                           <font>
-                            <pointsize>11</pointsize>
-                           </font>
-                          </property>
-                          <property name="text">
-                           <string/>
-                          </property>
-                          <property name="wordWrap">
-                           <bool>true</bool>
-                          </property>
-                         </widget>
-                        </item>
-                        <item>
-                         <widget class="QLabel" name="album">
-                          <property name="font">
-                           <font>
-                            <pointsize>10</pointsize>
-                           </font>
-                          </property>
-                          <property name="text">
-                           <string/>
-                          </property>
-                          <property name="wordWrap">
-                           <bool>true</bool>
-                          </property>
-                         </widget>
-                        </item>
-                        <item>
-                         <widget class="QLabel" name="year">
-                          <property name="text">
-                           <string/>
-                          </property>
-                         </widget>
-                        </item>
-                       </layout>
-                      </widget>
-                     </widget>
-                    </item>
-                    <item>
-                     <widget class="Line" name="line">
-                      <property name="lineWidth">
-                       <number>4</number>
-                      </property>
-                      <property name="orientation">
-                       <enum>Qt::Orientation::Horizontal</enum>
-                      </property>
-                     </widget>
-                    </item>
-                    <item>
-                     <widget class="QTextBrowser" name="description">
-                      <property name="enabled">
-                       <bool>true</bool>
-                      </property>
-                     </widget>
-                    </item>
-                    <item>
-                     <widget class="QLabel" name="license">
-                      <property name="text">
-                       <string>TextLabel</string>
-                      </property>
-                     </widget>
-                    </item>
-                    <item>
-                     <widget class="QTextBrowser" name="linksBrowser">
-                      <property name="frameShape">
-                       <enum>QFrame::Shape::NoFrame</enum>
-                      </property>
-                      <property name="frameShadow">
-                       <enum>QFrame::Shadow::Plain</enum>
-                      </property>
-                      <property name="lineWidth">
-                       <number>0</number>
-                      </property>
-                      <property name="html">
-                       <string>&lt;!DOCTYPE HTML PUBLIC &quot;-//W3C//DTD HTML 4.0//EN&quot; &quot;http://www.w3.org/TR/REC-html40/strict.dtd&quot;&gt;
-&lt;html&gt;&lt;head&gt;&lt;meta name=&quot;qrichtext&quot; content=&quot;1&quot; /&gt;&lt;meta charset=&quot;utf-8&quot; /&gt;&lt;style type=&quot;text/css&quot;&gt;
-p, li { white-space: pre-wrap; }
-hr { height: 1px; border-width: 0; }
-li.unchecked::marker { content: &quot;\2610&quot;; }
-li.checked::marker { content: &quot;\2612&quot;; }
-&lt;/style&gt;&lt;/head&gt;&lt;body style=&quot; font-family:'Segoe UI'; font-size:9pt; font-weight:400; font-style:normal;&quot;&gt;
-&lt;p style=&quot;-qt-paragraph-type:empty; margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;&lt;br /&gt;&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
-                      </property>
-                     </widget>
-                    </item>
-                   </layout>
-                  </widget>
-                 </widget>
-                </item>
-               </layout>
-              </widget>
-             </item>
-            </layout>
-           </widget>
-           <widget class="QWidget" name="tab">
-            <attribute name="title">
-             <string>Licences</string>
-            </attribute>
-            <layout class="QVBoxLayout" name="verticalLayout_15">
-             <item>
-              <layout class="QVBoxLayout" name="verticalLayout_14">
-               <item>
-                <widget class="QTextBrowser" name="licencesTextBrowser">
-                 <property name="html">
-                  <string>&lt;!DOCTYPE HTML PUBLIC &quot;-//W3C//DTD HTML 4.0//EN&quot; &quot;http://www.w3.org/TR/REC-html40/strict.dtd&quot;&gt;
-&lt;html&gt;&lt;head&gt;&lt;meta name=&quot;qrichtext&quot; content=&quot;1&quot; /&gt;&lt;meta charset=&quot;utf-8&quot; /&gt;&lt;style type=&quot;text/css&quot;&gt;
-p, li { white-space: pre-wrap; }
-hr { height: 1px; border-width: 0; }
-li.unchecked::marker { content: &quot;\2610&quot;; }
-li.checked::marker { content: &quot;\2612&quot;; }
-&lt;/style&gt;&lt;/head&gt;&lt;body style=&quot; font-family:'Segoe UI'; font-size:9pt; font-weight:400; font-style:normal;&quot;&gt;
-&lt;p style=&quot;-qt-paragraph-type:empty; margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;&lt;br /&gt;&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
-                 </property>
-                </widget>
-               </item>
-              </layout>
-             </item>
-            </layout>
-           </widget>
-          </widget>
-         </item>
-        </layout>
-       </widget>
-      </widget>
+     <widget class="QFrame" name="brandBar">
+      <layout class="QHBoxLayout" name="brandLayout">
+       <property name="leftMargin"><number>20</number></property>
+       <property name="rightMargin"><number>20</number></property>
+       <item><widget class="QLabel" name="brandLogo">
+        <property name="pixmap"><pixmap resource="res.qrc">:/images/img/radio96x96.png</pixmap></property>
+        <property name="scaledContents"><bool>true</bool></property>
+       </widget></item>
+       <item><widget class="QLabel" name="brandName"><property name="text"><string>TuneScape</string></property></widget></item>
+       <item><widget class="QLabel" name="brandVersion"><property name="text"><string>6.0</string></property></widget></item>
+       <item><spacer name="brandStretch"><property name="orientation"><enum>Qt::Horizontal</enum></property></spacer></item>
+      </layout>
      </widget>
     </item>
     <item>
-     <layout class="QHBoxLayout" name="horizontalBarLayout">
-      <property name="spacing"><number>6</number></property>
-      <item alignment="Qt::AlignmentFlag::AlignVCenter">
-       <widget class="QPushButton" name="stop">
-        <property name="minimumSize"><size><width>36</width><height>42</height></size></property>
-        <property name="maximumSize"><size><width>46</width><height>42</height></size></property>
-        <property name="styleSheet">
-         <string notr="true"/>
-        </property>
-        <property name="text">
-         <string/>
-        </property>
-               <property name="iconSize"><size><width>22</width><height>22</height></size></property>
-       </widget>
-      </item>
-      <item alignment="Qt::AlignmentFlag::AlignVCenter">
-       <widget class="QPushButton" name="previous">
-        <property name="minimumSize"><size><width>36</width><height>42</height></size></property>
-        <property name="maximumSize"><size><width>46</width><height>42</height></size></property>
-        <property name="styleSheet">
-         <string notr="true"/>
-        </property>
-        <property name="text">
-         <string/>
-        </property>
-               <property name="iconSize"><size><width>22</width><height>22</height></size></property>
-       </widget>
-      </item>
-      <item alignment="Qt::AlignmentFlag::AlignVCenter">
-       <widget class="QPushButton" name="playPause">
-        <property name="minimumSize"><size><width>44</width><height>46</height></size></property>
-        <property name="maximumSize"><size><width>52</width><height>46</height></size></property>
-        <property name="styleSheet">
-         <string notr="true"/>
-        </property>
-        <property name="text">
-         <string/>
-        </property>
-        <property name="iconSize">
-         <size>
-          <width>24</width>
-          <height>24</height>
-         </size>
-        </property>
-        <property name="shortcut">
-         <string>Ctrl+S</string>
-        </property>
-       </widget>
-      </item>
-      <item alignment="Qt::AlignmentFlag::AlignVCenter">
-       <widget class="QPushButton" name="favorite">
-        <property name="minimumSize"><size><width>36</width><height>42</height></size></property>
-        <property name="maximumSize"><size><width>46</width><height>42</height></size></property>
-        <property name="styleSheet">
-         <string notr="true"/>
-        </property>
-        <property name="text">
-         <string/>
-        </property>
-               <property name="iconSize"><size><width>22</width><height>22</height></size></property>
-       </widget>
-      </item>
-      <item alignment="Qt::AlignmentFlag::AlignVCenter">
-       <widget class="QPushButton" name="record">
-        <property name="minimumSize"><size><width>36</width><height>42</height></size></property>
-        <property name="maximumSize"><size><width>46</width><height>42</height></size></property>
-        <property name="styleSheet">
-         <string notr="true"/>
-        </property>
-        <property name="text">
-         <string/>
-        </property>
-               <property name="iconSize"><size><width>22</width><height>22</height></size></property>
-       </widget>
-      </item>
-      <item alignment="Qt::AlignmentFlag::AlignVCenter">
-       <widget class="QPushButton" name="next">
-        <property name="minimumSize"><size><width>36</width><height>42</height></size></property>
-        <property name="maximumSize"><size><width>46</width><height>42</height></size></property>
-        <property name="styleSheet">
-         <string notr="true"/>
-        </property>
-        <property name="text">
-         <string/>
-        </property>
-               <property name="iconSize"><size><width>22</width><height>22</height></size></property>
+     <layout class="QHBoxLayout" name="workspaceLayout" stretch="165,550,285">
+      <property name="spacing"><number>0</number></property>
+      <item>
+       <widget class="QFrame" name="sidebar">
+        <layout class="QVBoxLayout" name="sidebarLayout">
+         <property name="spacing"><number>8</number></property>
+         <property name="leftMargin"><number>10</number></property>
+         <property name="topMargin"><number>24</number></property>
+         <property name="rightMargin"><number>10</number></property>
+         <property name="bottomMargin"><number>16</number></property>
+         <item><widget class="QTreeView" name="treeView">
+          <property name="headerHidden"><bool>true</bool></property>
+          <property name="rootIsDecorated"><bool>false</bool></property>
+          <property name="itemsExpandable"><bool>false</bool></property>
+          <property name="indentation"><number>0</number></property>
+          <property name="uniformRowHeights"><bool>true</bool></property>
+          <property name="editTriggers"><set>QAbstractItemView::NoEditTriggers</set></property>
+          <property name="horizontalScrollBarPolicy"><enum>Qt::ScrollBarAlwaysOff</enum></property>
+         </widget></item>
+         <item><widget class="QPushButton" name="countriesButton">
+          <property name="text"><string>Countries</string></property>
+          <property name="checkable"><bool>true</bool></property>
+         </widget></item>
+         <item><widget class="QFrame" name="sidebarDivider"/></item>
+         <item><widget class="QPushButton" name="stationInfoButton">
+          <property name="text"><string>Station info</string></property>
+          <property name="checkable"><bool>true</bool></property>
+         </widget></item>
+         <item><widget class="QPushButton" name="licensesButton">
+          <property name="text"><string>Attributions</string></property>
+          <property name="checkable"><bool>true</bool></property>
+         </widget></item>
+         <item><spacer name="sidebarStretch"><property name="orientation"><enum>Qt::Vertical</enum></property></spacer></item>
+         <item><layout class="QHBoxLayout" name="sidebarActions">
+          <property name="spacing"><number>5</number></property>
+          <item><widget class="QToolButton" name="themeButton"><property name="toolTip"><string>Change theme</string></property></widget></item>
+          <item><widget class="QPushButton" name="infoApp"><property name="toolTip"><string>About TuneScape</string></property></widget></item>
+          <item><widget class="QPushButton" name="minplr"><property name="toolTip"><string>Open mini-player</string></property></widget></item>
+          <item><widget class="QPushButton" name="tryIcon"><property name="toolTip"><string>Hide to tray</string></property></widget></item>
+          <item><spacer name="sidebarActionStretch"><property name="orientation"><enum>Qt::Horizontal</enum></property></spacer></item>
+         </layout></item>
+        </layout>
        </widget>
       </item>
       <item>
-       <widget class="QLabel" name="recordLabel">
-        <property name="maximumSize"><size><width>128</width><height>16777215</height></size></property>
-        <property name="wordWrap"><bool>true</bool></property>
-        <property name="styleSheet">
-         <string notr="true">color: rgb(255, 0, 0);
-font: 700 9pt &quot;Segoe UI&quot;;</string>
-        </property>
-        <property name="text">
-         <string/>
-        </property>
+       <widget class="QFrame" name="stationPanel">
+        <layout class="QVBoxLayout" name="stationLayout">
+         <property name="spacing"><number>18</number></property>
+         <property name="leftMargin"><number>24</number></property>
+         <property name="topMargin"><number>24</number></property>
+         <property name="rightMargin"><number>24</number></property>
+         <property name="bottomMargin"><number>14</number></property>
+         <item><layout class="QHBoxLayout" name="stationHeader" stretch="1,1,0,0">
+          <property name="spacing"><number>8</number></property>
+          <item><widget class="QLabel" name="pageTitle"><property name="text"><string>Top stations</string></property></widget></item>
+          <item><widget class="QLineEdit" name="serachInput">
+           <property name="placeholderText"><string>Search for stations…</string></property>
+           <property name="clearButtonEnabled"><bool>true</bool></property>
+          </widget></item>
+          <item><widget class="QToolButton" name="menuButton"><property name="toolTip"><string>Import or export playlists</string></property></widget></item>
+          <item><widget class="QToolButton" name="showNowPlaying"><property name="toolTip"><string>Show Now Playing</string></property></widget></item>
+         </layout></item>
+         <item><widget class="QTabWidget" name="tabRadioListWidget">
+          <property name="documentMode"><bool>true</bool></property>
+          <widget class="QWidget" name="listTab">
+           <attribute name="title"><string>Stations</string></attribute>
+           <layout class="QVBoxLayout" name="listLayout">
+            <property name="leftMargin"><number>0</number></property>
+            <property name="topMargin"><number>0</number></property>
+            <property name="rightMargin"><number>0</number></property>
+            <property name="bottomMargin"><number>0</number></property>
+            <item><widget class="QTableView" name="tableView">
+             <property name="selectionBehavior"><enum>QAbstractItemView::SelectRows</enum></property>
+             <property name="selectionMode"><enum>QAbstractItemView::SingleSelection</enum></property>
+             <property name="editTriggers"><set>QAbstractItemView::NoEditTriggers</set></property>
+             <property name="showGrid"><bool>false</bool></property>
+             <attribute name="verticalHeaderVisible"><bool>false</bool></attribute>
+            </widget></item>
+           </layout>
+          </widget>
+          <widget class="QWidget" name="listCountries">
+           <attribute name="title"><string>Countries</string></attribute>
+           <layout class="QVBoxLayout" name="countriesLayout">
+            <property name="leftMargin"><number>0</number></property>
+            <property name="topMargin"><number>0</number></property>
+            <property name="rightMargin"><number>0</number></property>
+            <property name="bottomMargin"><number>0</number></property>
+            <item><widget class="QComboBox" name="comboBox">
+             <property name="accessibleName"><string>Country</string></property>
+            </widget></item>
+            <item><widget class="QLabel" name="worldImage">
+             <property name="sizePolicy"><sizepolicy hsizetype="Ignored" vsizetype="Expanding"/></property>
+             <property name="alignment"><set>Qt::AlignCenter</set></property>
+            </widget></item>
+            <item><widget class="QTableView" name="tableOfCoutries">
+             <property name="selectionBehavior"><enum>QAbstractItemView::SelectRows</enum></property>
+             <property name="selectionMode"><enum>QAbstractItemView::SingleSelection</enum></property>
+             <property name="editTriggers"><set>QAbstractItemView::NoEditTriggers</set></property>
+             <property name="showGrid"><bool>false</bool></property>
+             <attribute name="verticalHeaderVisible"><bool>false</bool></attribute>
+            </widget></item>
+           </layout>
+          </widget>
+          <widget class="QWidget" name="infoTab">
+           <attribute name="title"><string>Station info</string></attribute>
+           <layout class="QVBoxLayout" name="infoLayout">
+            <item alignment="Qt::AlignHCenter"><widget class="QLabel" name="radioIcon">
+             <property name="alignment"><set>Qt::AlignCenter</set></property>
+             <property name="minimumSize"><size><width>96</width><height>96</height></size></property>
+             <property name="maximumSize"><size><width>96</width><height>96</height></size></property>
+             <property name="pixmap"><pixmap resource="res.qrc">:/images/img/radio96x96.png</pixmap></property>
+            </widget></item>
+            <item><widget class="QTableWidget" name="tableWidget">
+             <property name="editTriggers"><set>QAbstractItemView::NoEditTriggers</set></property>
+             <column/><column/>
+             <row/><row/><row/><row/><row/><row/><row/><row/><row/>
+             <item row="0" column="0"><property name="text"><string>Station</string></property></item>
+             <item row="1" column="0"><property name="text"><string>Country</string></property></item>
+             <item row="2" column="0"><property name="text"><string>Region</string></property></item>
+             <item row="3" column="0"><property name="text"><string>Language</string></property></item>
+             <item row="4" column="0"><property name="text"><string>Votes</string></property></item>
+             <item row="5" column="0"><property name="text"><string>Codec</string></property></item>
+             <item row="6" column="0"><property name="text"><string>Bitrate</string></property></item>
+             <item row="7" column="0"><property name="text"><string>Clicks</string></property></item>
+             <item row="8" column="0"><property name="text"><string>Click trend</string></property></item>
+            </widget></item>
+           </layout>
+          </widget>
+          <widget class="QWidget" name="attributionTab">
+           <attribute name="title"><string>Attributions</string></attribute>
+           <layout class="QVBoxLayout" name="attributionLayout">
+            <item><widget class="QTextBrowser" name="licencesTextBrowser"/></item>
+           </layout>
+          </widget>
+         </widget></item>
+        </layout>
        </widget>
       </item>
       <item>
-       <widget class="QLineEdit" name="serachInput">
-        <property name="minimumSize">
-         <size>
-          <width>80</width>
-          <height>0</height>
-         </size>
-        </property>
-        <property name="styleSheet">
-         <string notr="true">border: none;</string>
-        </property>
-        <property name="placeholderText">
-         <string>Search Radio-Browser stations</string>
-        </property>
-       </widget>
-      </item>
-      <item alignment="Qt::AlignmentFlag::AlignVCenter">
-       <widget class="QPushButton" name="volume">
-        <property name="minimumSize"><size><width>36</width><height>42</height></size></property>
-        <property name="maximumSize"><size><width>46</width><height>42</height></size></property>
-        <property name="text">
-         <string/>
-        </property>
-               <property name="iconSize"><size><width>22</width><height>22</height></size></property>
-       </widget>
-      </item>
-      <item alignment="Qt::AlignmentFlag::AlignVCenter">
-       <widget class="QSlider" name="horizontalVolumeSlider">
-        <property name="minimumSize">
-         <size>
-          <width>64</width>
-          <height>0</height>
-         </size>
-        </property>
-        <property name="maximumSize">
-         <size>
-          <width>100</width>
-          <height>16777215</height>
-         </size>
-        </property>
-        <property name="value">
-         <number>99</number>
-        </property>
-        <property name="orientation">
-         <enum>Qt::Orientation::Horizontal</enum>
-        </property>
-       </widget>
-      </item>
-      <item alignment="Qt::AlignmentFlag::AlignVCenter">
-       <widget class="QPushButton" name="infoApp">
-        <property name="minimumSize"><size><width>36</width><height>42</height></size></property>
-        <property name="maximumSize"><size><width>46</width><height>42</height></size></property>
-        <property name="sizePolicy">
-         <sizepolicy hsizetype="Minimum" vsizetype="Fixed">
-          <horstretch>0</horstretch>
-          <verstretch>0</verstretch>
-         </sizepolicy>
-        </property>
-        <property name="styleSheet">
-         <string notr="true"/>
-        </property>
-        <property name="text">
-         <string/>
-        </property>
-        <property name="icon">
-         <iconset resource="res.qrc">
-          <normaloff>:/images/img/iconmonstr-info-48.png</normaloff>:/images/img/iconmonstr-info-48.png</iconset>
-        </property>
-               <property name="iconSize"><size><width>22</width><height>22</height></size></property>
-       </widget>
-      </item>
-      <item alignment="Qt::AlignmentFlag::AlignVCenter">
-       <widget class="QToolButton" name="menuButton">
-        <property name="minimumSize"><size><width>36</width><height>42</height></size></property>
-        <property name="maximumSize"><size><width>46</width><height>42</height></size></property>
-        <property name="layoutDirection">
-         <enum>Qt::LayoutDirection::LeftToRight</enum>
-        </property>
-        <property name="autoFillBackground">
-         <bool>false</bool>
-        </property>
-        <property name="styleSheet">
-         <string notr="true"/>
-        </property>
-        <property name="text">
-         <string/>
-        </property>
-        <property name="icon">
-         <iconset resource="res.qrc">
-          <normaloff>:/images/img/imp_exp-8-64.png</normaloff>:/images/img/imp_exp-8-64.png</iconset>
-        </property>
-               <property name="iconSize"><size><width>22</width><height>22</height></size></property>
-       </widget>
-      </item>
-      <item alignment="Qt::AlignmentFlag::AlignVCenter">
-       <widget class="QToolButton" name="themeButton">
-        <property name="minimumSize"><size><width>36</width><height>42</height></size></property>
-        <property name="maximumSize"><size><width>46</width><height>42</height></size></property>
-        <property name="styleSheet">
-         <string notr="true"/>
-        </property>
-        <property name="text">
-         <string/>
-        </property>
-        <property name="icon">
-         <iconset resource="res.qrc">
-          <normaloff>:/images/img/dark240.png</normaloff>:/images/img/dark240.png</iconset>
-        </property>
-               <property name="iconSize"><size><width>22</width><height>22</height></size></property>
-       </widget>
-      </item>
-      <item alignment="Qt::AlignmentFlag::AlignVCenter">
-       <widget class="QPushButton" name="minplr">
-        <property name="minimumSize"><size><width>36</width><height>42</height></size></property>
-        <property name="maximumSize"><size><width>46</width><height>42</height></size></property>
-        <property name="toolTip">
-         <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;miniplayer&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
-        </property>
-        <property name="text">
-         <string/>
-        </property>
-        <property name="icon">
-         <iconset resource="res.qrc">
-          <normaloff>:/images/img/minimize30.png</normaloff>:/images/img/minimize30.png</iconset>
-        </property>
-               <property name="iconSize"><size><width>22</width><height>22</height></size></property>
-       </widget>
-      </item>
-      <item alignment="Qt::AlignmentFlag::AlignVCenter">
-       <widget class="QPushButton" name="tryIcon">
-        <property name="minimumSize"><size><width>36</width><height>42</height></size></property>
-        <property name="maximumSize"><size><width>46</width><height>42</height></size></property>
-        <property name="toolTip">
-         <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;system tray icon&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
-        </property>
-        <property name="styleSheet">
-         <string notr="true"/>
-        </property>
-        <property name="text">
-         <string/>
-        </property>
-        <property name="icon">
-         <iconset resource="res.qrc">
-          <normaloff>:/images/img/tray64.png</normaloff>:/images/img/tray64.png</iconset>
-        </property>
-               <property name="iconSize"><size><width>22</width><height>22</height></size></property>
+       <widget class="QFrame" name="nowPlayingSidebar">
+        <layout class="QVBoxLayout" name="nowPlayingLayout">
+         <property name="spacing"><number>14</number></property>
+         <property name="leftMargin"><number>20</number></property>
+         <property name="topMargin"><number>24</number></property>
+         <property name="rightMargin"><number>20</number></property>
+         <property name="bottomMargin"><number>12</number></property>
+         <item><layout class="QHBoxLayout" name="nowPlayingHeader" stretch="1,0">
+          <item><widget class="QLabel" name="nowPlayingTitle"><property name="text"><string>Now Playing</string></property></widget></item>
+          <item><widget class="QToolButton" name="hideNowPlaying"><property name="toolTip"><string>Hide Now Playing</string></property></widget></item>
+         </layout></item>
+         <item><widget class="QScrollArea" name="nowPlayingScroll">
+          <property name="widgetResizable"><bool>true</bool></property>
+          <property name="horizontalScrollBarPolicy"><enum>Qt::ScrollBarAlwaysOff</enum></property>
+          <property name="frameShape"><enum>QFrame::NoFrame</enum></property>
+          <widget class="QWidget" name="musicTab">
+           <layout class="QVBoxLayout" name="trackLayout">
+            <property name="spacing"><number>7</number></property>
+            <property name="leftMargin"><number>0</number></property>
+            <property name="topMargin"><number>0</number></property>
+            <property name="rightMargin"><number>0</number></property>
+            <property name="bottomMargin"><number>8</number></property>
+            <item alignment="Qt::AlignHCenter"><widget class="QLabel" name="cover">
+             <property name="alignment"><set>Qt::AlignCenter</set></property>
+             <property name="minimumSize"><size><width>160</width><height>160</height></size></property>
+            </widget></item>
+            <item><widget class="QLabel" name="title"><property name="wordWrap"><bool>true</bool></property></widget></item>
+            <item><widget class="QLabel" name="artist"><property name="wordWrap"><bool>true</bool></property></widget></item>
+            <item><widget class="QLabel" name="album"><property name="wordWrap"><bool>true</bool></property></widget></item>
+            <item><widget class="QLabel" name="year"><property name="wordWrap"><bool>true</bool></property></widget></item>
+            <item><widget class="QLabel" name="streamBadge"><property name="wordWrap"><bool>true</bool></property></widget></item>
+            <item><layout class="QHBoxLayout" name="trackActions">
+             <item><widget class="QPushButton" name="playingStationInfo"><property name="text"><string>Station info</string></property></widget></item>
+             <item><spacer name="trackActionStretch"><property name="orientation"><enum>Qt::Horizontal</enum></property></spacer></item>
+            </layout></item>
+            <item><widget class="QTextBrowser" name="description"/></item>
+            <item><widget class="QTextBrowser" name="linksBrowser"/></item>
+           </layout>
+          </widget>
+         </widget></item>
+        </layout>
        </widget>
       </item>
      </layout>
     </item>
+    <item>
+     <widget class="QFrame" name="playerBar">
+      <layout class="QHBoxLayout" name="horizontalBarLayout" stretch="1,0,1">
+       <property name="spacing"><number>12</number></property>
+       <property name="leftMargin"><number>18</number></property>
+       <property name="rightMargin"><number>18</number></property>
+       <property name="topMargin"><number>14</number></property>
+       <property name="bottomMargin"><number>14</number></property>
+       <item><layout class="QHBoxLayout" name="playerPreview" stretch="0,1">
+        <property name="spacing"><number>12</number></property>
+        <item><widget class="QLabel" name="playerArtwork"><property name="alignment"><set>Qt::AlignCenter</set></property></widget></item>
+        <item><layout class="QVBoxLayout" name="playerMetadata">
+         <property name="spacing"><number>3</number></property>
+         <item><widget class="QLabel" name="playerTitle"><property name="text"><string>Nothing playing</string></property></widget></item>
+         <item><widget class="QLabel" name="playerSubtitle"><property name="text"><string>Choose a radio station</string></property></widget></item>
+         <item><widget class="QLabel" name="recordLabel"><property name="wordWrap"><bool>true</bool></property></widget></item>
+        </layout></item>
+       </layout></item>
+       <item><layout class="QHBoxLayout" name="transportLayout">
+        <property name="spacing"><number>9</number></property>
+        <item><widget class="QPushButton" name="favorite"><property name="toolTip"><string>Toggle favorite</string></property></widget></item>
+        <item><widget class="QPushButton" name="previous"><property name="toolTip"><string>Previous station</string></property></widget></item>
+        <item><widget class="QPushButton" name="stop"><property name="toolTip"><string>Stop playback</string></property></widget></item>
+        <item><widget class="QPushButton" name="playPause"><property name="toolTip"><string>Play / Pause</string></property></widget></item>
+        <item><widget class="QPushButton" name="next"><property name="toolTip"><string>Next station</string></property></widget></item>
+        <item><widget class="QPushButton" name="record"><property name="toolTip"><string>Record stream</string></property></widget></item>
+       </layout></item>
+       <item><layout class="QHBoxLayout" name="volumeLayout">
+        <property name="spacing"><number>8</number></property>
+        <item><spacer name="volumeStretch"><property name="orientation"><enum>Qt::Horizontal</enum></property></spacer></item>
+        <item><widget class="QPushButton" name="volume"><property name="toolTip"><string>Volume</string></property></widget></item>
+        <item><widget class="QSlider" name="horizontalVolumeSlider">
+         <property name="maximum"><number>100</number></property>
+         <property name="value"><number>99</number></property>
+         <property name="orientation"><enum>Qt::Horizontal</enum></property>
+         <property name="accessibleName"><string>Playback volume</string></property>
+        </widget></item>
+        <item><widget class="QLabel" name="volumePercent"><property name="alignment"><set>Qt::AlignRight|Qt::AlignVCenter</set></property></widget></item>
+       </layout></item>
+      </layout>
+     </widget>
+    </item>
    </layout>
+   <widget class="QLabel" name="infoLabel">
+    <property name="minimumSize"><size><width>120</width><height>120</height></size></property>
+    <property name="pixmap"><pixmap resource="res.qrc">:/images/img/radio96x96.png</pixmap></property>
+    <property name="visible"><bool>false</bool></property>
+   </widget>
+   <widget class="QLabel" name="infoData"><property name="visible"><bool>false</bool></property></widget>
   </widget>
-  <widget class="QStatusBar" name="statusbar"/>
-  <action name="actionAbout">
-   <property name="icon">
-    <iconset resource="res.qrc">
-     <normaloff>:/images/img/info30.png</normaloff>:/images/img/info30.png</iconset>
-   </property>
-   <property name="text">
-    <string>About</string>
-   </property>
-  </action>
-  <action name="actionClose">
-   <property name="icon">
-    <iconset resource="res.qrc">
-     <normaloff>:/images/img/close30bold.png</normaloff>:/images/img/close30bold.png</iconset>
-   </property>
-   <property name="text">
-    <string>Close</string>
-   </property>
-  </action>
-  <action name="actionFull_screen">
-   <property name="icon">
-    <iconset resource="res.qrc">
-     <normaloff>:/images/img/fullscreen30.png</normaloff>:/images/img/fullscreen30.png</iconset>
-   </property>
-   <property name="text">
-    <string>Full screen</string>
-   </property>
-  </action>
-  <action name="actionMinimal">
-   <property name="icon">
-    <iconset resource="res.qrc">
-     <normaloff>:/images/img/minimize30.png</normaloff>:/images/img/minimize30.png</iconset>
-   </property>
-   <property name="text">
-    <string>Minimal</string>
-   </property>
-  </action>
-  <action name="actionSearch">
-   <property name="icon">
-    <iconset resource="res.qrc">
-     <normaloff>:/images/img/search30bold.png</normaloff>:/images/img/search30bold.png</iconset>
-   </property>
-   <property name="text">
-    <string>Search</string>
-   </property>
-  </action>
+  <widget class="QStatusBar" name="statusbar"><property name="sizeGripEnabled"><bool>false</bool></property></widget>
  </widget>
- <resources>
-  <include location="res.qrc"/>
- </resources>
+ <resources><include location="res.qrc"/></resources>
  <connections/>
 </ui>

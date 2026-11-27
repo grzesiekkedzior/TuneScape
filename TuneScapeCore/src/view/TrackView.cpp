@@ -12,10 +12,17 @@
 
 TrackView::TrackView(Ui::MainWindow *ui, QObject *parent, IconLoader *images)
     : QObject(parent), m_cover(ui->cover), m_title(ui->title), m_artist(ui->artist),
-      m_album(ui->album), m_year(ui->year), m_links(ui->linksBrowser), m_description(ui->description),
-      m_images(images ? images : new IconLoader(this)), m_defaultCover(":/images/img/cover.png")
+      m_album(ui->album), m_year(ui->year), m_playerArtwork(ui->playerArtwork),
+      m_stationArtwork(ui->infoLabel), m_links(ui->linksBrowser), m_description(ui->description),
+      m_images(images ? images : new IconLoader(this)), m_defaultCover(":/images/img/radio96x96.png")
 {
-    for (auto *label : {ui->title, ui->artist, ui->album, ui->year}) label->setTextFormat(Qt::PlainText);
+    for (auto *label : {ui->title, ui->artist, ui->album, ui->year}) {
+        label->setTextFormat(Qt::PlainText);
+        auto policy = label->sizePolicy();
+        policy.setHorizontalPolicy(QSizePolicy::Ignored);
+        label->setSizePolicy(policy);
+    }
+    m_cover->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     m_cover->setScaledContents(false);
     m_cover->setAlignment(Qt::AlignCenter);
     m_cover->installEventFilter(this);
@@ -24,14 +31,11 @@ TrackView::TrackView(Ui::MainWindow *ui, QObject *parent, IconLoader *images)
     m_links->installEventFilter(this);
     m_description->setFrameShape(QFrame::NoFrame);
     m_description->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    ui->verticalLayout_10->setAlignment(Qt::AlignTop);
-    ui->verticalLayout_12->setAlignment(Qt::AlignTop);
-    ui->splitter_2->setChildrenCollapsible(false);
-    ui->splitter_2->setStretchFactor(1, 1);
+    ui->trackLayout->setAlignment(Qt::AlignTop);
     m_links->setOpenExternalLinks(true);
     m_chooseAlbum=new QPushButton(tr("Wybierz album\xe2\x80\xa6"),ui->musicTab);
     m_chooseAlbum->setObjectName("chooseAlbumButton");m_chooseAlbum->setMaximumWidth(220);
-    ui->verticalLayout_12->addWidget(m_chooseAlbum,0,Qt::AlignLeft);
+    ui->trackLayout->insertWidget(ui->trackLayout->indexOf(ui->description), m_chooseAlbum, 0, Qt::AlignLeft);
     connect(m_chooseAlbum,&QPushButton::clicked,this,&TrackView::openAlbumSelection);
     connect(m_cover, &QObject::destroyed, this, [this] { cancelCover(); });
     clear();
@@ -41,6 +45,15 @@ void TrackView::setResolver(music_data::ResolverService *resolver)
 {
     if(m_albumDialog)m_albumDialog->close();
     m_resolver=resolver;
+}
+
+void TrackView::setStationActive(bool active)
+{
+    if (m_stationActive == active)
+        return;
+    m_stationActive = active;
+    if (!m_track.isValid())
+        renderDescription();
 }
 void TrackView::openAlbumSelection()
 {
@@ -76,21 +89,20 @@ void TrackView::setTrack(const music_data::Track &track)
     if (m_coverUrl == track.coverUrl) { renderDescription(); return; }
     cancelCover();
     m_coverUrl = track.coverUrl;
-    m_coverImage = m_defaultCover;
+    m_coverImage = {};
     m_imageMessage.clear();
-    renderCover();
+    refreshArtwork();
     if (!m_images || track.coverUrl.isEmpty()) { renderDescription(); return; }
     m_imageMessage = tr("Loading cover image...");
     renderDescription();
     const auto generation = m_generation;
-    m_request = m_images->request(QUrl(track.coverUrl), QSize(250, 250), m_cover->devicePixelRatioF(), this,
+    m_request = m_images->request(QUrl(track.coverUrl), QSize(380, 380), m_cover->devicePixelRatioF(), this,
         [this, generation](auto id, const QPixmap &image) {
             if (generation != m_generation || id != m_request || !m_cover) return;
             m_request = 0;
             if (!image.isNull()) {
                 m_coverImage = image;
                 m_imageMessage = tr("Cover loaded.");
-                renderCover();
             } else {
                 m_imageMessage = tr("The cover URL was found, but the image could not be downloaded or decoded.");
             }
@@ -104,17 +116,25 @@ void TrackView::clear()
     if(m_chooseAlbum)m_chooseAlbum->hide();
     m_coverUrl.clear();
     m_imageMessage.clear();
-    m_coverImage = m_defaultCover;
-    renderCover();
+    m_coverImage = {};
     for (const auto &label : {m_title, m_artist, m_album, m_year}) if (label) { label->clear(); label->hide(); }
     if (m_links) { m_links->clear(); m_links->hide(); }
     renderDescription();
 }
 
-void TrackView::renderCover()
+void TrackView::refreshArtwork()
 {
     if (!m_cover) return;
-    m_cover->setPixmap(QIcon(m_coverImage).pixmap(m_cover->contentsRect().size(), m_cover->devicePixelRatioF()));
+    const bool hasCover = !m_coverImage.isNull();
+    const auto coverBounds = hasCover ? m_cover->contentsRect().size() : QSize(76, 76);
+    const auto &cover = hasCover ? m_coverImage : m_defaultCover;
+    m_cover->setPixmap(QIcon(cover).pixmap(coverBounds, m_cover->devicePixelRatioF()));
+    if (m_playerArtwork) {
+        const auto stationImage = m_stationArtwork ? m_stationArtwork->pixmap() : QPixmap{};
+        const auto &preview = hasCover ? m_coverImage : stationImage;
+        m_playerArtwork->setPixmap(QIcon(preview).pixmap(m_playerArtwork->contentsRect().size(),
+                                                       m_playerArtwork->devicePixelRatioF()));
+    }
     m_cover->setToolTip((m_track.coverError.isEmpty() ? m_coverUrl : QString("HTTP %1: %2").arg(m_track.coverHttpStatus).arg(m_track.coverError)).toHtmlEscaped());
 }
 
@@ -144,7 +164,9 @@ void TrackView::renderDescription()
 {
     if (!m_description) return;
     QString status;
-    if (!m_track.isValid()) status = tr("Start playback to see current track information.");
+    if (!m_track.isValid())
+        status = m_stationActive ? tr("Waiting for track information from the stream.")
+                                 : tr("Start playback to see current track information.");
     else switch (m_track.metadataState) {
     case music_data::Track::MetadataState::Searching: status = tr("Looking up track information..."); break;
     case music_data::Track::MetadataState::Matched: status = tr("Recording identified by MusicBrainz."); break;
@@ -180,7 +202,7 @@ void TrackView::renderDescription()
     m_description->setHtml(html);
     m_description->show();
     m_description->setToolTip(m_track.metadataError.toHtmlEscaped());
-    renderCover();
+    refreshArtwork();
     fitTextBrowsers();
 }
 
@@ -203,7 +225,7 @@ bool TrackView::eventFilter(QObject *watched, QEvent *event)
     resize |= event->type() == QEvent::DevicePixelRatioChange;
 #endif
     if (resize) {
-        if (watched == m_cover) QTimer::singleShot(0, this, &TrackView::renderCover);
+        if (watched == m_cover) QTimer::singleShot(0, this, &TrackView::refreshArtwork);
         else QTimer::singleShot(0, this, &TrackView::fitTextBrowsers);
     }
     return QObject::eventFilter(watched, event);

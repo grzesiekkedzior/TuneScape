@@ -12,7 +12,57 @@ namespace {
 constexpr auto IconColorProperty = "tunescape.controlIconColor";
 constexpr auto RecordingColorProperty = "tunescape.recordingIconColor";
 constexpr auto MenuColorProperty = "tunescape.menuIconColor";
-enum class IconRole { Control, Recording, Menu };
+constexpr auto PanelColorProperty = "tunescape.panelIconColor";
+constexpr auto PanelRecordingColorProperty = "tunescape.panelRecordingIconColor";
+enum class IconRole { Control, Recording, Menu, Panel, PanelRecording };
+
+struct ShellColors {
+    QColor background, sidebar, surface, line, text, muted, hover, selected, accent, record;
+};
+
+QColor tint(const QColor &base, const QColor &ink, qreal amount)
+{
+    return QColor::fromRgbF(base.redF() + (ink.redF() - base.redF()) * amount,
+                            base.greenF() + (ink.greenF() - base.greenF()) * amount,
+                            base.blueF() + (ink.blueF() - base.blueF()) * amount);
+}
+
+ShellColors shellColors(Theme::Type type, const QPalette &system)
+{
+    switch (type) {
+    case Theme::Type::Dark:
+        return {"#121722", "#171d2b", "#1e2534", "#343d50", "#f1f3fb", "#b6c0d5",
+                "#222a3a", "#303960", "#5264dc", "#ff898e"};
+    case Theme::Type::Classic:
+        return {"#f7f5f0", "#eeebe3", "#fffefa", "#d4cfc3", "#222b2a", "#555f5b",
+                "#eae8df", "#d7e8dc", "#347458", "#a72235"};
+    case Theme::Type::Cyberpunk:
+        return {"#101321", "#1c1529", "#242037", "#4b3a5c", "#f2ecff", "#c9b8dc",
+                "#28253d", "#343252", "#246981", "#ff8cac"};
+    case Theme::Type::System: {
+        const auto base = system.color(QPalette::Base);
+        const auto text = system.color(QPalette::Text);
+        const auto highlight = system.color(QPalette::Highlight);
+        return {base, system.color(QPalette::Window), tint(base, text, 0.045), tint(base, text, 0.25),
+                text, tint(base, text, 0.74), tint(base, text, 0.07), tint(base, highlight, 0.23),
+                QColor("#3e62bd"), QColor(base.lightnessF() < 0.5 ? "#ff898e" : "#ad2336")};
+    }
+    }
+    Q_UNREACHABLE_RETURN({});
+}
+
+QString colorizeShell(QString css, const ShellColors &colors)
+{
+    const std::pair<const char *, QColor> replacements[] = {
+        {"@background", colors.background}, {"@sidebar", colors.sidebar}, {"@surface", colors.surface},
+        {"@line", colors.line}, {"@text", colors.text}, {"@muted", colors.muted}, {"@hover", colors.hover},
+        {"@selected", colors.selected}, {"@accent", colors.accent},
+        {"@record", colors.record}
+    };
+    for (const auto &entry : replacements)
+        css.replace(QLatin1String(entry.first), entry.second.name());
+    return css;
+}
 
 class MonochromeIconEngine : public QIconEngine
 {
@@ -28,7 +78,11 @@ public:
             return result;
         auto color = m_foreground.isValid() ? m_foreground : qApp->property(IconColorProperty).value<QColor>();
         bool nativeMenuPalette = false;
-        if (m_role == IconRole::Recording) {
+        if (m_role == IconRole::Panel) {
+            color = qApp->property(PanelColorProperty).value<QColor>();
+        } else if (m_role == IconRole::PanelRecording) {
+            color = qApp->property(PanelRecordingColorProperty).value<QColor>();
+        } else if (m_role == IconRole::Recording) {
             color = qApp->property(RecordingColorProperty).value<QColor>();
             if (!color.isValid()) {
                 if (QApplication::palette().color(QPalette::Button).lightnessF() < 0.5)
@@ -78,6 +132,8 @@ Theme::Theme(QApplication &application, QObject *parent, QString themeDirectory)
         m_application.setProperty(IconColorProperty, {});
         m_application.setProperty(RecordingColorProperty, {});
         m_application.setProperty(MenuColorProperty, {});
+        m_application.setProperty(PanelColorProperty, {});
+        m_application.setProperty(PanelRecordingColorProperty, {});
         m_application.setStyleSheet({});
     }
 }
@@ -112,7 +168,11 @@ bool Theme::applyTheme(Type theme)
     else if (theme == Type::Classic) menuColor = QColor("#000000");
     else if (theme == Type::Cyberpunk) menuColor = QColor("#e6fbff");
     m_application.setProperty(MenuColorProperty, menuColor);
-    m_application.setStyleSheet(controls + '\n' + styleSheet);
+    const auto colors = shellColors(theme, m_application.palette());
+    m_application.setProperty(PanelColorProperty, colors.text);
+    m_application.setProperty(PanelRecordingColorProperty, colors.record);
+    static const auto shell = loadStyleSheet(QStringLiteral(":/src/theme/MainWindow.qss"));
+    m_application.setStyleSheet(controls + '\n' + styleSheet + '\n' + colorizeShell(shell, colors));
     m_currentTheme = theme;
 
     saveTheme(theme);
@@ -216,16 +276,16 @@ QColor Theme::playingRowColor() const
 {
     switch (m_currentTheme) {
     case Type::System:
-        return QColor("#dff5ff");
+        return shellColors(Type::System, m_application.palette()).selected;
 
     case Type::Dark:
-        return QColor("#926819"); // White delegate text needs contrast on the playing row.
+        return QColor("#343e68");
 
     case Type::Classic:
         return QColor("#d9ead3");
 
     case Type::Cyberpunk:
-        return QColor("#00f0ff");
+        return QColor("#323e62");
     }
 
     return QColor("#dff5ff");
@@ -234,6 +294,16 @@ QColor Theme::playingRowColor() const
 QIcon Theme::monochromeIcon(const QString &path, const QColor &foreground)
 {
     return QIcon(new MonochromeIconEngine(path, foreground));
+}
+
+QIcon Theme::panelIcon(const QString &path)
+{
+    return QIcon(new MonochromeIconEngine(path, {}, IconRole::Panel));
+}
+
+QIcon Theme::panelRecordingIcon(const QString &path)
+{
+    return QIcon(new MonochromeIconEngine(path, {}, IconRole::PanelRecording));
 }
 
 QIcon Theme::recordingIcon(const QString &path)

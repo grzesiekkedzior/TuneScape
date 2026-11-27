@@ -32,7 +32,7 @@ void PlayerUIController::updatePlaybackControls(bool canPause)
     const QIcon icon = Theme::monochromeIcon(canPause ? PauseIconPath : PlayIconPath);
     const auto action = canPause ? tr("Pause") : tr("Play");
 
-    m_ui->playPause->setIcon(icon);
+    m_ui->playPause->setIcon(Theme::monochromeIcon(canPause ? PauseIconPath : PlayIconPath, Qt::white));
     m_miniPlayer->getMui()->play->setIcon(icon);
     m_ui->playPause->setToolTip(action);
     m_miniPlayer->getMui()->play->setToolTip(action);
@@ -53,7 +53,6 @@ void PlayerUIController::setStationImage(const QPixmap &pixmap)
     for (auto *label : {m_ui->infoLabel, m_ui->radioIcon, m_miniPlayer->getMui()->radioImage})
         setLabelImage(label, pixmap);
 
-    m_ui->infoLabel->show();
 }
 
 void PlayerUIController::setMetadata(const QString &metadata)
@@ -80,7 +79,7 @@ void PlayerUIController::setFavorite(bool isFavorite)
 {
     Q_ASSERT(m_ui);
 
-    const QIcon icon = Theme::monochromeIcon(isFavorite ? FavoriteIconPath : EmptyFavoriteIconPath);
+    const QIcon icon = Theme::panelIcon(isFavorite ? FavoriteIconPath : EmptyFavoriteIconPath);
     m_ui->favorite->setIcon(icon);
 }
 
@@ -88,9 +87,10 @@ void PlayerUIController::setVolumeIcon(int volume)
 {
     Q_ASSERT(m_ui);
 
-    const QIcon icon = Theme::monochromeIcon(volume == 0 ? ":/images/img/audiostop.png" : ":/images/img/audioplay.png");
+    const QIcon icon = Theme::panelIcon(volume == 0 ? ":/images/img/audiostop.png" : ":/images/img/audioplay.png");
 
     m_ui->volume->setIcon(icon);
+    m_ui->volumePercent->setText(tr("%1%").arg(volume));
 }
 
 void PlayerUIController::initialize(Ui::MainWindow *ui, miniplayer *miniPlayer, PlaybackController &playback)

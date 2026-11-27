@@ -13,6 +13,7 @@
 #include <QProcess>
 #include <QStandardItemModel>
 #include <QTableView>
+#include <QScrollBar>
 #include <QTableWidget>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -3637,6 +3638,8 @@ struct AppearanceGuard {
     QVariant iconColor = qApp->property("tunescape.controlIconColor");
     QVariant recordingColor = qApp->property("tunescape.recordingIconColor");
     QVariant menuColor = qApp->property("tunescape.menuIconColor");
+    QVariant panelColor = qApp->property("tunescape.panelIconColor");
+    QVariant panelRecordingColor = qApp->property("tunescape.panelRecordingIconColor");
     bool hadSettings = QFile::exists("application.properties");
     QByteArray settings = fileContents("application.properties");
     AppearanceGuard() {
@@ -3659,6 +3662,8 @@ struct AppearanceGuard {
         qApp->setProperty("tunescape.controlIconColor", iconColor);
         qApp->setProperty("tunescape.recordingIconColor", recordingColor);
         qApp->setProperty("tunescape.menuIconColor", menuColor);
+        qApp->setProperty("tunescape.panelIconColor", panelColor);
+        qApp->setProperty("tunescape.panelRecordingIconColor", panelRecordingColor);
         qApp->setStyleSheet(sheet);
         if (hadSettings) writeFixture("application.properties", settings);
         else QFile::remove("application.properties");
@@ -3761,7 +3766,9 @@ void TuneScapeTests::testThemeLoading()
     for (int i = 0; i < 3; ++i) {
         QVERIFY(theme.applyTheme(Theme::Type::Cyberpunk));
         QVERIFY(theme.applyTheme(Theme::Type(type)));
-        QCOMPARE(qApp->styleSheet(), expected);
+        QVERIFY(qApp->styleSheet().startsWith(expected + '\n'));
+        QVERIFY(qApp->styleSheet().contains("QFrame#nowPlayingSidebar"));
+        QVERIFY(!qApp->styleSheet().contains("@background"));
         QCOMPARE(theme.currentTheme(), Theme::Type(type));
         QVERIFY(mini.styleSheet().isEmpty());
         mini.ensurePolished(); mini.getMui()->play->ensurePolished();
@@ -3869,8 +3876,7 @@ void TuneScapeTests::testThemeWindowSynchronization()
     for (auto type : {Theme::Type::Dark, Theme::Type::Classic, Theme::Type::Cyberpunk, Theme::Type::System, Theme::Type::Dark}) {
         QVERIFY(theme.applyTheme(type)); QCoreApplication::processEvents();
         window.getUi()->playPause->ensurePolished(); mini.getMui()->play->ensurePolished();
-        QCOMPARE(window.getUi()->playPause->palette().color(QPalette::ButtonText), mini.getMui()->play->palette().color(QPalette::ButtonText));
-        QCOMPARE(glyphColor(window.getUi()->playPause->icon().pixmap({20,20})), glyphColor(mini.getMui()->play->icon().pixmap({20,20})));
+        QCOMPARE(glyphColor(window.getUi()->playPause->icon().pixmap({20,20})), QColor(Qt::white));
         QVERIFY(mini.isVisible()); QVERIFY(!window.isVisible());
         QCOMPARE(playback.generation(), generation); QCOMPARE(playback.state(), PlaybackController::State::Playing);
         QCOMPARE(audio.attempts.size(), 1); QCOMPARE(audio.stops, 0);
@@ -3880,6 +3886,14 @@ void TuneScapeTests::testThemeWindowSynchronization()
         saveAppearance(*panel, "panel-" + QString::number(int(type)));
     }
     mini.close(); QVERIFY(window.isVisible());
+    auto *ui = window.getUi();
+    QVERIFY(ui->nowPlayingSidebar->isVisible());
+    ui->hideNowPlaying->click();
+    QVERIFY(!ui->nowPlayingSidebar->isVisible());
+    ui->showNowPlaying->click();
+    QVERIFY(ui->nowPlayingSidebar->isVisible());
+    QCOMPARE(playback.generation(), generation);
+    QCOMPARE(playback.state(), PlaybackController::State::Playing);
     saveAppearance(window, "main-dark");
     pin->setChecked(false);
     playback.stop(); QTRY_COMPARE(http.client("/live")->state(), QAbstractSocket::UnconnectedState);
@@ -3953,9 +3967,7 @@ void TuneScapeTests::testThemeScaling()
     auto &mini=list->miniPlayerWindow(); window.getUi()->minplr->click();
     QCoreApplication::processEvents();
     QCOMPARE(mini.devicePixelRatioF(),scale);
-    QCOMPARE(window.getUi()->playPause->height(),46);
-    QVERIFY(window.getUi()->playPause->width() >= 44);
-    QVERIFY(window.getUi()->playPause->width() <= 52);
+    QCOMPARE(window.getUi()->playPause->size(), QSize(62, 62));
     QCOMPARE(mini.getMui()->play->size(),QSize(60,60)); QCOMPARE(mini.getMui()->maxWindow->size(),QSize(40,40));
     for (auto *button : {window.getUi()->stop,window.getUi()->record,window.getUi()->volume,mini.getMui()->play}) {
         QVERIFY(button->width() >= button->iconSize().width()+8); QVERIFY(button->height() >= button->iconSize().height()+8);
@@ -4208,24 +4220,30 @@ void TuneScapeTests::testBottomBarScaling()
     };
     RadioBrowserApi api({http.url("/")},1500); ControlledAudio audio; PlaybackController playback(audio); MainWindow window(theme,nullptr,&api,&playback);
     auto *ui=window.getUi(); auto *view=window.findChild<TrackView *>(); QVERIFY(view);
-    music_data::Track track; track.title="Example title"; track.artist="Artist"; track.album="Album"; track.releaseDate="2024";
+    music_data::Track track;
+    track.title = "An unusually long track title that wraps in the Now Playing panel";
+    track.artist = "An unusually long artist name with several words";
+    track.album = "Album";
+    track.releaseDate = "2024";
     track.metadataState=music_data::Track::MetadataState::Matched; track.coverState=music_data::Track::CoverState::Available; track.details["Length"]="3:05";
     track.coverUrl=http.url("/art.png").toString(); track.details["Release country"]="PL"; track.details["Release status"]="Official";
     track.links["MusicBrainz"].append(QUrl("https://musicbrainz.org/recording/"+RecordingId));
-    const QList<QAbstractButton *> buttons={ui->stop,ui->playPause,ui->favorite,ui->record,ui->volume,ui->infoApp,ui->menuButton,ui->themeButton,ui->minplr,ui->tryIcon};
-    window.show(); ui->tabRadioListWidget->setCurrentWidget(ui->musicTab); ui->recordLabel->setText("Recording: 123,456,789 bytes");
+    const QList<QAbstractButton *> buttons = {ui->stop, ui->playPause, ui->favorite,
+                                              ui->record, ui->volume, ui->previous, ui->next};
+    window.show();
+    ui->recordLabel->setText("Recording: 123,456,789 bytes");
     view->setTrack(track);
     for(auto type:{Theme::Type::System,Theme::Type::Dark,Theme::Type::Classic,Theme::Type::Cyberpunk}) {
         QVERIFY(theme.applyTheme(type));
         QTRY_COMPARE(ui->cover->pixmap().toImage().pixelColor(0,0),QColor(Qt::blue));
-        for(int width:{980,720}) {
+        for(int width:{1400,980,720}) {
             window.resize(width,660); QCoreApplication::processEvents(); ui->horizontalBarLayout->activate();
             QVERIFY2(window.width()<=width,qPrintable(QString("Window minimum exceeded %1: %2").arg(width).arg(window.width())));
             QList<QRect> occupied;
             for(auto *button:buttons) {
                 QVERIFY(button->isVisible()); QVERIFY(button->width()>=36); QVERIFY(button->height()>=42);
                 QVERIFY(button->width()>=button->iconSize().width()+12);
-                if (width == 980) QCOMPARE(button->size(), button == ui->playPause ? QSize(52,46) : QSize(46,42));
+                QCOMPARE(button->size(), button == ui->playPause ? QSize(62, 62) : QSize(42, 42));
                 const auto center = button->mapTo(ui->centralwidget, button->rect().center()).y();
                 QVERIFY(qAbs(center-ui->stop->mapTo(ui->centralwidget,ui->stop->rect().center()).y())<=1);
                 const QRect bounds(button->mapTo(ui->centralwidget,QPoint(0,0)),button->size()); QVERIFY(ui->centralwidget->rect().contains(bounds));
@@ -4236,6 +4254,20 @@ void TuneScapeTests::testBottomBarScaling()
             QVERIFY(ui->recordLabel->height()>=ui->recordLabel->heightForWidth(ui->recordLabel->width()));
             QCOMPARE(window.devicePixelRatioF(),scale); QCOMPARE(ui->title->text(),track.title); QCOMPARE(ui->album->text(),track.album);
             QVERIFY(ui->description->isVisible()); QVERIFY(ui->linksBrowser->isVisible());
+            QVERIFY(ui->tableView->isVisible());
+            QVERIFY(ui->nowPlayingSidebar->isVisible());
+            QCOMPARE(ui->cover->width(), ui->cover->height());
+            QTRY_VERIFY(ui->cover->geometry().bottom() < ui->title->geometry().top());
+            QTRY_COMPARE(ui->nowPlayingScroll->horizontalScrollBar()->maximum(), 0);
+            const int expandedWidth = ui->stationPanel->width();
+            ui->hideNowPlaying->click();
+            QTRY_VERIFY(ui->stationPanel->width() > expandedWidth);
+            QVERIFY(ui->showNowPlaying->isVisible());
+            QVERIFY(!ui->cover->isVisible());
+            ui->showNowPlaying->click();
+            QTRY_COMPARE(ui->stationPanel->width(), expandedWidth);
+            QVERIFY(ui->cover->isVisible());
+            QCOMPARE(ui->title->text(), track.title);
             auto readableLink = [&] {
                 const auto anchor = ui->linksBrowser->document()->find("https://musicbrainz.org");
                 if (anchor.isNull() || !anchor.charFormat().isAnchor() || !anchor.charFormat().fontUnderline()) return false;
@@ -4244,15 +4276,10 @@ void TuneScapeTests::testBottomBarScaling()
                 return contrast(text, surface) >= 4.5;
             };
             QTRY_VERIFY(readableLink()); // Theme changes must update existing metadata without another setTrack.
-            QCOMPARE(ui->themeButton->popupMode(),QToolButton::MenuButtonPopup);
-            QStyleOptionToolButton option; option.initFrom(ui->themeButton);
-            option.features=QStyleOptionToolButton::MenuButtonPopup|QStyleOptionToolButton::HasMenu;
-            option.subControls=QStyle::SC_ToolButton|QStyle::SC_ToolButtonMenu;
-            const auto arrow=ui->themeButton->style()->subControlRect(QStyle::CC_ToolButton,&option,QStyle::SC_ToolButtonMenu,ui->themeButton);
-            QVERIFY(arrow.width()>=8);
-            // Check visible pixels: QSS centers the icon on the button and overlays the separate menu area.
-            const auto face=option.rect;
-            const auto original=ui->themeButton->icon(); QPixmap marker(QSize(22,22)*window.devicePixelRatioF());
+            QCOMPARE(ui->themeButton->popupMode(), QToolButton::InstantPopup);
+            const auto face = ui->themeButton->rect();
+            const auto original=ui->themeButton->icon();
+            QPixmap marker(ui->themeButton->iconSize()*window.devicePixelRatioF());
             marker.setDevicePixelRatio(window.devicePixelRatioF()); marker.fill(Qt::magenta);
             ui->themeButton->setIcon(QIcon(marker));
             const auto rendered=ui->themeButton->grab().toImage(); QRect glyph;
@@ -4260,18 +4287,15 @@ void TuneScapeTests::testBottomBarScaling()
                 if(rendered.pixelColor(x,y)==QColor(Qt::magenta)) glyph=glyph.united(QRect(x,y,1,1));
             QVERIFY(!glyph.isEmpty());
             const auto logicalCenter=QPointF(glyph.center())/rendered.devicePixelRatio();
-            QVERIFY2(glyph.right()/rendered.devicePixelRatio()<arrow.left(),"Icon overlaps the menu arrow area");
             QVERIFY2(qAbs(logicalCenter.x()-face.center().x())<=1.5,qPrintable(QString("Icon center %1, face %2").arg(logicalCenter.x()).arg(face.center().x())));
             QVERIFY(qAbs(logicalCenter.y()-face.center().y())<=1.5);
             ui->themeButton->setIcon(original);
             if(width==720){
                 auto *menu=ui->themeButton->menu();QVERIFY(menu);QCOMPARE(menu->actions().size(),4);
                 QSignalSpy opened(menu,&QMenu::aboutToShow);
-                for(const auto point:{QPoint(3,ui->themeButton->height()/2),arrow.center()}){
-                    QTimer::singleShot(0,menu,&QMenu::close);
-                    QTest::mouseClick(ui->themeButton,Qt::LeftButton,Qt::NoModifier,point);
-                }
-                QCOMPARE(opened.size(),2); // Main face and arrow both retain access to the same menu.
+                QTimer::singleShot(0, menu, &QMenu::close);
+                QTest::mouseClick(ui->themeButton, Qt::LeftButton, Qt::NoModifier, face.center());
+                QCOMPARE(opened.size(), 1);
             }
             saveAppearance(window,"now-playing-"+QString::number(int(type))+"-"+QString::number(width)+"-"+QString::number(scale));
         }
@@ -4617,7 +4641,7 @@ void TuneScapeTests::testAlbumChoiceWorkflow()
         }else{QFAIL(qPrintable("Unexpected album HTTP: "+resource));}
         const auto bytes=jsonBytes(json);http.respond(socket,bytes,bytes.size(),status,"application/json");socket->disconnectFromHost();
     };
-    window.show();ui.tabRadioListWidget->setCurrentWidget(ui.musicTab);
+    window.show();
     playback.play(playbackStation("Station A",http.url("/audio-a")));audio.confirmPlaying();
     const auto generation=playback.generation();const auto attempts=audio.attempts.size();const auto stops=audio.stops;QSignalSpy stateChanges(&playback,&PlaybackController::stateChanged);
     resolver->resolveTrack(input);
@@ -5121,7 +5145,7 @@ void TuneScapeTests::testLiveMusicBrainzDiagnostics()
     const auto customTitle=qEnvironmentVariable("TUNESCAPE_MB_TITLE"),customArtist=qEnvironmentVariable("TUNESCAPE_MB_ARTIST");
     const auto customRaw=qEnvironmentVariable("TUNESCAPE_MB_RAW");
     if(!customRaw.isEmpty()||!customTitle.isEmpty())cases={{only.isEmpty()?"custom":only,!customRaw.isEmpty()?customRaw:customArtist.isEmpty()?customTitle:customArtist+" - "+customTitle}};
-    window.show();ui.tabRadioListWidget->setCurrentWidget(ui.musicTab);
+    window.show();
     for(const auto &item:cases){
         if(!only.isEmpty()&&only!=item.first)continue;
         if(backoff>60000){summaries.append(QJsonObject{{"case",item.first},{"notRun","MusicBrainz Retry-After exceeds diagnostic wait budget"}});continue;}
