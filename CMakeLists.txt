@@ -33,7 +33,10 @@ if(BUILD_TESTING)
     add_test(NAME TuneScapeTests COMMAND TuneScapeTests)
     set_tests_properties(TuneScapeTests PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
-        TIMEOUT 60)
+        # Includes paged metadata/album-choice requests at 1/s and isolated media tests;
+        # Includes cache expiry and 100 metadata changes with two real 30-second server backoffs.
+        # HTTP/search timeouts are unchanged; this is the process budget for the complete suite.
+        TIMEOUT 600)
     qt_add_executable(TuneScapeAudioDiagnostics TuneScapeTests/audio_diagnostics/main.cpp)
     target_link_libraries(TuneScapeAudioDiagnostics PRIVATE
         Qt6::Core Qt6::Gui Qt6::Network Qt6::Multimedia Qt6::Test)
