@@ -2,6 +2,7 @@
 #define STREAMRECORDER_H
 
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QNetworkAccessManager>
 #include <QObject>
@@ -46,6 +47,7 @@ private:
 
     QNetworkAccessManager m_manager;
     QNetworkReply *m_reply = nullptr;
+    QElapsedTimer m_networkElapsed;
     QFile m_file;
     QString m_filePath;
     qint64 m_bytesWritten = 0;

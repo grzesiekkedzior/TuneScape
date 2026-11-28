@@ -25,9 +25,15 @@ public:
     using RequestId = quint64;
     using Completion = std::function<void(RequestId, const QPixmap &)>;
     enum class Priority { Visible, Background };
+    struct FailureCachePolicy {
+        int invalidMs = 15 * 60 * 1000;
+        int transientMs = 60 * 1000;
+        int serverBackoffMs = 30 * 1000;
+    };
 
     explicit IconLoader(QObject *parent = nullptr, qsizetype cacheBytes = 16 * 1024 * 1024,
                         int timeoutMs = 5000);
+    IconLoader(QObject *parent, qsizetype cacheBytes, int timeoutMs, FailureCachePolicy policy);
     ~IconLoader() override;
 
     RequestId request(const QUrl &url, const QSize &size, qreal dpr,
@@ -59,7 +65,7 @@ private:
     void start(const QUrl &url, Pending &job);
     bool read(const QUrl &url, QNetworkReply *reply);
     void downloaded(const QUrl &url, QNetworkReply *reply);
-    void finish(const QUrl &url, const QImage &image, bool remember);
+    void finish(const QUrl &url, const QImage &image, bool remember, qint64 failureTtlMs = 0);
     void releaseReply(Pending &job);
 
     QNetworkAccessManager m_network;
@@ -74,6 +80,7 @@ private:
     RequestId m_nextId = 0;
     int m_active = 0;
     int m_timeoutMs;
+    FailureCachePolicy m_failurePolicy;
 };
 
 #endif // ICONLOADER_H

@@ -1,4 +1,6 @@
 #include "include/view/TrackView.h"
+#include "include/music_data/MetadataDebugLog.h"
+#include "include/music_data/services/ResolverService.h"
 #include "include/music_data/models/Track.h"
 #include "ui_mainwindow.h"
 #include "include/view/AlbumSelectionDialog.h"
@@ -64,6 +66,7 @@ void TrackView::openAlbumSelection()
 void TrackView::cancelCover()
 {
     ++m_generation;
+    disconnect(std::exchange(m_coverTransport, {}));
     const auto request = std::exchange(m_request, 0);
     if (m_images) m_images->cancel(request);
 }
@@ -92,10 +95,29 @@ void TrackView::setTrack(const music_data::Track &track)
     m_imageMessage = tr("Loading cover image...");
     renderDescription();
     const auto generation = m_generation;
+    const quint64 trackId = m_resolver ? m_resolver->token() : 0;
+    QElapsedTimer elapsed;
+    if (auto &log = music_data::MetadataDebugLog::instance(); log.isEnabled()) {
+        elapsed.start();
+        log.write("cover-image", trackId, {{"phase", "load"}, {"url", m_coverUrl}});
+        const auto url = QUrl(m_coverUrl);
+        m_coverTransport = connect(m_images, &IconLoader::diagnostic, this,
+            [this, url, trackId](const QJsonObject &event) {
+                if (QUrl(event["url"].toString()) != url)
+                    return;
+                disconnect(std::exchange(m_coverTransport, {}));
+                music_data::MetadataDebugLog::instance().write("cover-image", trackId, event);
+            });
+    }
     m_request = m_images->request(QUrl(track.coverUrl), QSize(380, 380), m_cover->devicePixelRatioF(), this,
-        [this, generation](auto id, const QPixmap &image) {
+        [this, generation, trackId, elapsed](auto id, const QPixmap &image) {
             if (generation != m_generation || id != m_request || !m_cover) return;
             m_request = 0;
+            if (elapsed.isValid()) {
+                music_data::MetadataDebugLog::instance().write("cover-image", trackId, {
+                    {"phase", "result"}, {"url", m_coverUrl},
+                    {"outcome", image.isNull() ? "unavailable" : "displayed"}, {"elapsedMs", elapsed.elapsed()}});
+            }
             if (!image.isNull()) {
                 m_coverImage = image;
                 m_imageMessage = tr("Cover loaded.");

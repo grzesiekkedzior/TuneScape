@@ -1,5 +1,6 @@
 #include "include/StationDetailsDialog.h"
 #include "include/IconLoader.h"
+#include "include/theme.h"
 
 #include <QApplication>
 #include <QClipboard>
@@ -48,7 +49,7 @@ StationDetailsDialog::StationDetailsDialog(const RadioStation &station, IconLoad
     QIcon stationIcon = station.icon;
 
     if (stationIcon.isNull())
-        stationIcon = QIcon(DefaultRadioIconPath);
+        stationIcon = Theme::monochromeIcon(DefaultRadioIconPath);
 
     m_iconLabel->setPixmap(stationIcon.pixmap(QSize(112, 112), devicePixelRatioF()));
     if (!station.iconUrl.isEmpty()) {
@@ -175,14 +176,6 @@ StationDetailsDialog::StationDetailsDialog(const RadioStation &station, IconLoad
     mainLayout->addWidget(buttonBox);
 
     setStyleSheet(QStringLiteral(R"(
-        StationDetailsDialog {
-            background-color: palette(window);
-        }
-
-        QLabel[secondaryText="true"] {
-            color: palette(mid);
-        }
-
         QFormLayout QLabel {
             padding-top: 2px;
             padding-bottom: 2px;

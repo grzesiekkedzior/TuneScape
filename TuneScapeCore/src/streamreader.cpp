@@ -1,6 +1,8 @@
 #include "include/streamreader.h"
 #include "include/AppVersion.h"
+#include "include/NetworkErrorLog.h"
 
+#include <QElapsedTimer>
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QStringDecoder>
@@ -24,15 +26,24 @@ void StreamReader::startStreaming(const QUrl &url, quint64 generation)
     request.setHeader(QNetworkRequest::UserAgentHeader, AppVersion::userAgent());
     request.setRawHeader("Icy-MetaData", "1");
     auto *reply = m_manager.get(request);
+    QElapsedTimer elapsed;
+    elapsed.start();
     m_reply = reply;
 
     connect(reply, &QNetworkReply::readyRead, this, [this, reply, generation] {
         readAvailable(reply, generation);
     });
-    connect(reply, &QNetworkReply::finished, this, [this, reply, generation] {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, generation, elapsed] {
         readAvailable(reply, generation);
-        if (m_reply == reply)
+        if (m_reply == reply) {
+            auto event = NetworkErrorLog::fromReply(NetworkErrorLog::Component::StreamReader, *reply);
+            event.session = generation;
+            event.elapsedMs = elapsed.elapsed();
+            // An orderly completion of this separate ICY HTTP request is not a
+            // transport error and says nothing about the audio player's state.
+            NetworkErrorLog::instance().record(event);
             stopStreaming();
+        }
     });
 }
 

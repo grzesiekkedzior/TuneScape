@@ -1,5 +1,6 @@
 #include "include/controller/PlaybackController.h"
 #include "include/FavoriteManager.h"
+#include "include/NetworkErrorLog.h"
 
 namespace {
 constexpr int BufferTimeoutMs = 15000;
@@ -17,6 +18,11 @@ PlaybackController::PlaybackController(RadioAudioManager &backend, QObject *pare
 {
     m_watchdog.setSingleShot(true);
     connect(&m_watchdog, &QTimer::timeout, this, [this] {
+        NetworkErrorLog::Event event{NetworkErrorLog::Component::PlaybackController, NetworkErrorLog::Kind::Timeout,
+                                     streamUrl()};
+        event.operation = m_attempt;
+        event.session = m_generation;
+        NetworkErrorLog::instance().record(event);
         fail(m_state == State::Buffering ? tr("The stream stopped buffering.")
                                         : tr("The connection to the stream timed out."));
     });
@@ -212,8 +218,14 @@ void PlaybackController::updateFromBackend(quint64 attempt)
 
     if (m_started && m_backendState == QMediaPlayer::StoppedState) {
         QTimer::singleShot(0, this, [this, attempt] {
-            if (attempt == m_attempt && m_backendState == QMediaPlayer::StoppedState)
+            if (attempt == m_attempt && m_backendState == QMediaPlayer::StoppedState) {
+                NetworkErrorLog::Event event{NetworkErrorLog::Component::PlaybackController,
+                    NetworkErrorLog::Kind::Interrupted, streamUrl()};
+                event.operation = attempt;
+                event.session = m_generation;
+                NetworkErrorLog::instance().record(event);
                 fail(tr("The audio stream stopped unexpectedly."));
+            }
         });
     }
     if (next != m_state) {

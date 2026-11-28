@@ -1,5 +1,6 @@
 #include "include/streamrecorder.h"
 #include "include/AppVersion.h"
+#include "include/NetworkErrorLog.h"
 
 #include <QDir>
 #include <QFileInfo>
@@ -132,6 +133,7 @@ void StreamRecorder::startRecording(const QUrl &url, const QString &stationName,
     QNetworkRequest request(url);
     request.setHeader(QNetworkRequest::UserAgentHeader, AppVersion::userAgent());
     request.setTransferTimeout(TransferTimeoutMs);
+    m_networkElapsed.start();
     auto *reply = m_manager.get(request);
     m_reply = reply;
     connect(reply, &QNetworkReply::readyRead, this, [this, reply] { writeAvailable(reply); });
@@ -187,6 +189,13 @@ void StreamRecorder::handleFinished(QNetworkReply *reply)
         return;
 
     const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    auto event = NetworkErrorLog::fromReply(NetworkErrorLog::Component::StreamRecorder, *reply);
+    event.elapsedMs = m_networkElapsed.elapsed();
+    if (reply->error() == QNetworkReply::NoError && !isSuccessfulHttpResponse(reply) && status < 400)
+        event.kind = NetworkErrorLog::Kind::InvalidResponse;
+    else if (reply->error() == QNetworkReply::NoError && isSuccessfulHttpResponse(reply) && m_bytesWritten == 0)
+        event.kind = NetworkErrorLog::Kind::Interrupted;
+    NetworkErrorLog::instance().record(event);
     if (status >= 400)
         finishRecording(tr("The recording server returned HTTP %1 (%2).")
                             .arg(status).arg(reply->attribute(QNetworkRequest::HttpReasonPhraseAttribute).toString()));

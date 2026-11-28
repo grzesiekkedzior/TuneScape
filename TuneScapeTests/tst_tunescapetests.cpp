@@ -35,21 +35,27 @@
 #include <QStyledItemDelegate>
 #include <QHeaderView>
 #include <QLineEdit>
+#include <QNetworkReply>
+#include <QSslKey>
+#include <QSslServer>
 #include <QSslSocket>
 #include <QToolButton>
 #include <cmath>
 #include "ui_mainwindow.h"
 #include "include/AppConfig.h"
 #include "include/AppVersion.h"
+#include "include/NetworkErrorLog.h"
 #include "include/Country.h"
 #include "include/jsonlistprocessor.h"
 #include "include/trayicon.h"
 #include "include/music_data/models/Track.h"
+#include "include/music_data/MetadataDebugLog.h"
 #include "include/music_data/services/ResolverService.h"
 #include "include/view/TrackView.h"
 #include "include/view/AlbumSelectionDialog.h"
 #include "include/music_data/services/AlbumChoiceStore.h"
 #include "include/RadioBrowserApi.h"
+#include "include/StationDetailsDialog.h"
 #include "include/miniplayer.h"
 #include "include/radioexplorer.h"
 #include "include/radiolist.h"
@@ -58,6 +64,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <thread>
 
 namespace {
 
@@ -328,6 +335,22 @@ private slots:
     void testNormanMetadata_data();
     void testNormanMetadata();
     void testMetadataNetworkTrace();
+    void testMetadataDebugLog();
+    void testNetworkRetry_data();
+    void testNetworkRetry();
+    void testMusicBrainzRequestPacing();
+    void testMusicBrainzProcessScope();
+    void testImageNegativeCacheAudit();
+    void testCleanIcyEofIsNotNetworkError();
+    void testNetworkRetryCancellationAndDeadline();
+    void testNetworkRetryCertificate();
+    void testMetadataRetryPartialPage_data();
+    void testMetadataRetryPartialPage();
+    void testNetworkErrorLog();
+    void testNetworkErrorComponents();
+    void testPlaybackNetworkErrorComponents();
+    void testMetadataTransportRecovery_data();
+    void testMetadataTransportRecovery();
     void testMetadataTransientRecovery();
     void testLiveMusicBrainzDiagnostics();
     void testLiveIcyDiagnostics();
@@ -364,6 +387,9 @@ private slots:
     void testThemeButtonStates_data();
     void testThemeButtonStates();
     void testThemeMissingFiles();
+    void testThemeCollectionPersistence();
+    void testThemeCollectionAppearance_data();
+    void testThemeCollectionAppearance();
     void testThemeWindowSynchronization();
     void testThemeIconsAndImages_data();
     void testThemeIconsAndImages();
@@ -3707,10 +3733,20 @@ void TuneScapeTests::testWindowGeometry()
 }
 
 namespace {
+QList<Theme::Type> themeTypes()
+{
+    QList<Theme::Type> result;
+    const auto meta = QMetaEnum::fromType<Theme::Type>();
+    for (int i = 0; i < meta.keyCount(); ++i)
+        result.append(Theme::Type(meta.value(i)));
+    return result;
+}
+
 // Appearance changes in a test must not leak to the remaining suite or persisted preferences.
 struct AppearanceGuard {
     QString sheet = qApp->styleSheet();
     QPalette palette = qApp->palette();
+    QVariant accentColor = qApp->property("tunescape.accentIconColor");
     QVariant iconColor = qApp->property("tunescape.controlIconColor");
     QVariant recordingColor = qApp->property("tunescape.recordingIconColor");
     QVariant menuColor = qApp->property("tunescape.menuIconColor");
@@ -3735,6 +3771,7 @@ struct AppearanceGuard {
     ~AppearanceGuard() {
         qApp->setStyleSheet({});
         qApp->setPalette(palette);
+        qApp->setProperty("tunescape.accentIconColor", accentColor);
         qApp->setProperty("tunescape.controlIconColor", iconColor);
         qApp->setProperty("tunescape.recordingIconColor", recordingColor);
         qApp->setProperty("tunescape.menuIconColor", menuColor);
@@ -3827,6 +3864,10 @@ void TuneScapeTests::testThemeLoading_data()
     QTest::newRow("dark") << int(Theme::Type::Dark) << QString("Combinear.qss");
     QTest::newRow("classic") << int(Theme::Type::Classic) << QString("Light.qss");
     QTest::newRow("cyberpunk") << int(Theme::Type::Cyberpunk) << QString("Cyberpunk.qss");
+    QTest::newRow("nordic") << int(Theme::Type::Nordic) << QString("Nordic.qss");
+    QTest::newRow("graphite") << int(Theme::Type::Graphite) << QString("Graphite.qss");
+    QTest::newRow("ivory") << int(Theme::Type::Ivory) << QString("Ivory.qss");
+    QTest::newRow("obsidian") << int(Theme::Type::Obsidian) << QString("Obsidian.qss");
 }
 void TuneScapeTests::testThemeLoading()
 {
@@ -3858,7 +3899,7 @@ void TuneScapeTests::testThemeLoading()
 void TuneScapeTests::testThemeButtonStates_data()
 {
     QTest::addColumn<int>("type"); QTest::addColumn<bool>("darkPalette");
-    for (int type = 0; type < 4; ++type)
+    for (int type = 0; type < themeTypes().size(); ++type)
         for (bool dark : {false, true})
             QTest::newRow(qPrintable(QString::number(type) + (dark ? "-dark-palette" : "-light-palette"))) << type << dark;
 }
@@ -3870,7 +3911,8 @@ void TuneScapeTests::testThemeButtonStates()
     QPushButton push("Play"); QToolButton tool; tool.setText("Play");
     const QList<QStyle::State> states = {QStyle::State_Enabled | QStyle::State_Raised,
         QStyle::State_Enabled | QStyle::State_MouseOver, QStyle::State_Enabled | QStyle::State_Sunken,
-        QStyle::State_Enabled | QStyle::State_On, QStyle::State_None};
+        QStyle::State_Enabled | QStyle::State_On, QStyle::State_None,
+        QStyle::State_Enabled | QStyle::State_HasFocus};
     QList<QColor> backgrounds;
     for (const auto state : states) {
         const auto a = buttonImage(push, state), b = buttonImage(tool, state);
@@ -3894,13 +3936,173 @@ void TuneScapeTests::testThemeButtonStates()
     if (type == int(Theme::Type::System)) QCOMPARE(backgrounds[0], testPalette(darkPalette).color(QPalette::Button));
     else if (type == int(Theme::Type::Dark)) QVERIFY(backgrounds[0].lightnessF() < 0.5);
     else if (type == int(Theme::Type::Classic)) QVERIFY(backgrounds[0].lightnessF() > 0.8);
-    else { QVERIFY(backgrounds[0].red() > 200); QVERIFY(backgrounds[0].blue() < 100); }
+    else if (type == int(Theme::Type::Cyberpunk)) { QVERIFY(backgrounds[0].red() > 200); QVERIFY(backgrounds[0].blue() < 100); }
+    else QCOMPARE(backgrounds[0].lightnessF() > 0.8, type == int(Theme::Type::Ivory));
     const auto row = theme.playingRowColor();
     QVERIFY(contrast(row, row.lightnessF() < 0.5 ? QColor(Qt::white) : QColor(Qt::black)) >= 4.5);
     QMenu menu; menu.addAction("Menu"); menu.ensurePolished(); menu.adjustSize();
     const auto background = menu.grab().toImage().pixelColor(menu.width()/2, 2);
     const auto menuIcon = Theme::menuIcon(":/images/img/exit64.png");
     QVERIFY(contrast(glyphColor(menuIcon.pixmap({20,20})), background) >= 4.5);
+}
+
+void TuneScapeTests::testThemeCollectionPersistence()
+{
+    AppearanceGuard guard;
+    QCOMPARE(themeTypes().size(), 8);
+    QCOMPARE(int(Theme::Type::System), 0);
+    QCOMPARE(int(Theme::Type::Dark), 1);
+    QCOMPARE(int(Theme::Type::Classic), 2);
+    QCOMPARE(int(Theme::Type::Cyberpunk), 3);
+    const QStringList names = {"system", "dark", "classic", "cyberpunk", "nordic", "graphite", "ivory", "obsidian"};
+    Theme theme(*qApp);
+    for (int pass = 0; pass < 3; ++pass) {
+        for (int i = 0; i < names.size(); ++i) {
+            QVERIFY(theme.applyTheme(Theme::Type(i)));
+            QSettings settings("application.properties", QSettings::IniFormat);
+            QCOMPARE(settings.value("theme").toString(), names[i]);
+            Theme reopened(*qApp);
+            QCOMPARE(reopened.currentTheme(), Theme::Type(i));
+        }
+    }
+    {
+        QSettings settings("application.properties", QSettings::IniFormat);
+        settings.setValue("theme", "future-or-corrupt");
+    }
+    Theme unknown(*qApp);
+    QCOMPARE(unknown.currentTheme(), Theme::Type::System);
+}
+
+void TuneScapeTests::testThemeCollectionAppearance_data()
+{
+    QTest::addColumn<int>("type");
+    QTest::addColumn<QColor>("background");
+    QTest::addColumn<QColor>("surface");
+    QTest::newRow("Nordic") << int(Theme::Type::Nordic) << QColor("#2e3440") << QColor("#3b4252");
+    QTest::newRow("Graphite") << int(Theme::Type::Graphite) << QColor("#202020") << QColor("#303030");
+    QTest::newRow("Ivory") << int(Theme::Type::Ivory) << QColor("#f2efe8") << QColor("#ffffff");
+    QTest::newRow("Obsidian") << int(Theme::Type::Obsidian) << QColor("#141414") << QColor("#232323");
+}
+
+void TuneScapeTests::testThemeCollectionAppearance()
+{
+    QFETCH(int, type); QFETCH(QColor, background); QFETCH(QColor, surface);
+    AppearanceGuard guard;
+    QTest::failOnWarning(QRegularExpression(".*(?:stylesheet|style sheet|Unknown property|Could not create pixmap|Unable to open theme).*",
+                                          QRegularExpression::CaseInsensitiveOption));
+    Theme theme(*qApp);
+    QVERIFY(theme.applyTheme(Theme::Type::Dark));
+    TestHttpServer http; QVERIFY(http.listen()); serveCatalog(http);
+    RadioBrowserApi api({http.url("/")}, 1500);
+    ControlledAudio audio; PlaybackController playback(audio);
+    MainWindow window(theme, nullptr, &api, &playback);
+    window.show();
+    auto *ui = window.getUi();
+    auto *list = window.findChild<RadioList *>();
+    auto *trackView = window.findChild<TrackView *>();
+    QVERIFY(list && trackView);
+    QSignalSpy catalogLoaded(list, &RadioList::catalogPlaylistLoaded);
+    QTRY_VERIFY(std::any_of(catalogLoaded.cbegin(), catalogLoaded.cend(), [](const auto &args) {
+        return args.first().template value<Stations>() == TOP;
+    }));
+    auto playing = playbackStation("Nordic Nights - Live", http.url("/live"));
+    playing.country = "Norway"; playing.codec = "FLAC"; playing.bitrate = 320;
+    auto selected = playbackStation("Studio Polska - Jazz", http.url("/second"));
+    selected.country = "Poland"; selected.bitrate = 192;
+    list->stationModel().setStations({playing, selected, playbackStation("Ambient Waves", http.url("/third"))});
+    playback.play(playing); audio.confirmPlaying();
+    QTRY_VERIFY(http.client("/live"));
+    ui->tableView->setCurrentIndex(list->stationModel().index(1, 0));
+    music_data::Track track;
+    track.artist = "TuneScape Quartet"; track.title = QString::fromUtf8("Północny wieczór");
+    track.album = "Quiet Sessions"; track.releaseDate = "2026";
+    track.metadataState = music_data::Track::MetadataState::Matched;
+    track.coverState = music_data::Track::CoverState::NoRelease;
+    track.details["Length"] = "4:32";
+    trackView->setTrack(track);
+    QTest::qWait(50); // Settle the queued metadata/layout update before capturing baseline geometry.
+    const auto size = window.size();
+    const QList<QWidget *> widgets = {ui->playPause, ui->stop, ui->record, ui->volume, ui->previous, ui->next,
+        ui->favorite, ui->tableView, ui->sidebar, ui->playerBar, ui->cover, ui->nowPlayingSidebar};
+    QList<QRect> geometry;
+    for (auto *widget : widgets) geometry.append(widget->geometry());
+    const auto generation = playback.generation();
+    for (int pass = 0; pass < 4; ++pass) {
+        QVERIFY(theme.applyTheme(Theme::Type(type)));
+        QCoreApplication::processEvents();
+        QCOMPARE(window.size(), size);
+        for (int i = 0; i < widgets.size(); ++i) {
+            QVERIFY2(widgets[i]->geometry() == geometry[i], qPrintable(QString("%1: %2,%3 %4x%5 -> %6,%7 %8x%9")
+                .arg(widgets[i]->objectName()).arg(geometry[i].x()).arg(geometry[i].y())
+                .arg(geometry[i].width()).arg(geometry[i].height()).arg(widgets[i]->x()).arg(widgets[i]->y())
+                .arg(widgets[i]->width()).arg(widgets[i]->height())));
+        }
+        QCOMPARE(audio.attempts.size(), 1);
+        QCOMPARE(audio.stops, 0);
+        QCOMPARE(playback.generation(), generation);
+        QCOMPARE(playback.state(), PlaybackController::State::Playing);
+    }
+    QCOMPARE(ui->centralwidget->palette().color(QPalette::Window), background);
+    auto *delegate = qobject_cast<CustomColorDelegate *>(ui->tableView->itemDelegate());
+    QVERIFY(delegate);
+    QCOMPARE(delegate->playingRow(), 0);
+    QCOMPARE(ui->tableView->currentIndex().row(), 1);
+    const auto text = ui->tableView->palette().color(QPalette::Text);
+    const auto highlight = ui->tableView->palette().color(QPalette::Highlight);
+    QVERIFY(theme.playingRowColor() != highlight);
+    QVERIFY(contrast(text, theme.playingRowColor()) >= 4.5);
+    QVERIFY(contrast(text, highlight) >= 4.5);
+    QPushButton dialogButton("Dialog action"); dialogButton.ensurePolished();
+    QCOMPARE(buttonImage(dialogButton, QStyle::State_Enabled).pixelColor(8, 18), surface);
+    const auto record = glyphColor(ui->record->icon().pixmap({24, 24}));
+    QVERIFY(record.red() > record.green() * 1.35 && record.red() > record.blue() * 1.35);
+    const auto name = QString::fromLatin1(QTest::currentDataTag()).toLower();
+    saveAppearance(window, name + "-main");
+    QTimer::singleShot(0, &window, [&] {
+        auto *menu = ui->tableView->findChild<QMenu *>();
+        if (!menu) return;
+        menu->setActiveAction(menu->actions().first());
+        saveAppearance(*menu, name + "-context-menu");
+        saveAppearance(window, name + "-main-context");
+        menu->close();
+    });
+    list->showStationMenu(ui->tableView, ui->tableView->visualRect(list->stationModel().index(1, 0)).center());
+    auto *menu = ui->themeButton->menu();
+    QCOMPARE(menu->actions().size(), 8);
+    QVERIFY(menu->actions()[type]->isChecked());
+    menu->popup(ui->themeButton->mapToGlobal(QPoint(0, ui->themeButton->height())));
+    QTRY_VERIFY(menu->isVisible());
+    saveAppearance(*menu, name + "-theme-menu"); menu->close();
+    IconLoader images;
+    StationDetailsDialog details(playing, images, &window);
+    details.show();
+    QTRY_VERIFY(details.isVisible());
+    const auto dialogBackground = details.grab().toImage().pixelColor(10, 10);
+    QCOMPARE(dialogBackground, background);
+    for (auto *label : details.findChildren<QLabel *>()) {
+        if (!label->pixmap().isNull())
+            QVERIFY(contrast(glyphColor(label->pixmap()), dialogBackground) >= 3.0);
+        const auto ink = label->palette().color(QPalette::WindowText);
+        QVERIFY2(contrast(ink, dialogBackground) >= 4.5, qPrintable(label->text()));
+    }
+    saveAppearance(details, name + "-station-details"); details.close();
+    ui->minplr->click();
+    auto &mini = list->miniPlayerWindow();
+    QTRY_VERIFY(mini.isVisible());
+    auto *pin = mini.getMui()->stayTop;
+    QStyleOptionButton indicator; indicator.initFrom(pin);
+    const auto rect = pin->style()->subElementRect(QStyle::SE_RadioButtonIndicator, &indicator, pin);
+    QCOMPARE(rect.size(), QSize(13, 13));
+    const auto center = rect.center() * pin->devicePixelRatioF();
+    QCOMPARE(pin->grab().toImage().pixelColor(center), surface);
+    saveAppearance(mini, name + "-miniplayer");
+    pin->setChecked(true);
+    QCOMPARE(pin->grab().toImage().pixelColor(center), theme.accentColor(Theme::Type(type)));
+    saveAppearance(mini, name + "-miniplayer-pinned");
+    pin->setChecked(false);
+    mini.close();
+    QCOMPARE(playback.state(), PlaybackController::State::Playing);
+    playback.stop();
 }
 
 void TuneScapeTests::testThemeMissingFiles()
@@ -3939,6 +4141,13 @@ void TuneScapeTests::testThemeWindowSynchronization()
     auto *list = window.findChild<RadioList *>(); auto *tray = window.findChild<TrayIcon *>(); QVERIFY(list && tray);
     window.show(); playback.play(playbackStation("Theme session", http.url("/live"))); audio.confirmPlaying();
     QTRY_VERIFY(http.client("/live")); const auto generation = playback.generation();
+    QTemporaryDir recordings; QVERIFY(recordings.isValid());
+    auto &recorder = list->getStreamRecorder();
+    recorder.startRecording(http.url("/theme-recording"), "Theme session", "MP3", recordings.path());
+    QTRY_VERIFY(http.client("/theme-recording"));
+    QVERIFY(http.respond(http.client("/theme-recording"), "audio"));
+    QTRY_COMPARE(recorder.bytesWritten(), 5);
+    const auto recordingPath = recorder.filePath();
     window.getUi()->minplr->click(); auto &mini = list->miniPlayerWindow();
     auto *menu = tray->getSystemTrayIcon()->contextMenu();
     QAction *pin = nullptr;
@@ -3949,13 +4158,24 @@ void TuneScapeTests::testThemeWindowSynchronization()
     QVERIFY(panel);
     auto *panelFrame = panel->findChild<QWidget *>("nowPlayingPanel");
     auto *panelButton = panel->findChild<QPushButton *>(); QVERIFY(panelFrame && panelButton);
-    for (auto type : {Theme::Type::Dark, Theme::Type::Classic, Theme::Type::Cyberpunk, Theme::Type::System, Theme::Type::Dark}) {
+    qint64 recorded = 5;
+    for (auto type : themeTypes()) {
         QVERIFY(theme.applyTheme(type)); QCoreApplication::processEvents();
         window.getUi()->playPause->ensurePolished(); mini.getMui()->play->ensurePolished();
-        QCOMPARE(glyphColor(window.getUi()->playPause->icon().pixmap({20,20})), QColor(Qt::white));
+        const auto accentInk = glyphColor(window.getUi()->playPause->icon().pixmap({20,20}));
+        if (int(type) <= int(Theme::Type::Cyberpunk)) QCOMPARE(accentInk, QColor(Qt::white));
+        else {
+            const auto image = window.getUi()->playPause->grab().toImage();
+            QVERIFY(contrast(accentInk, image.pixelColor(image.width()/2, 8)) >= 3.0);
+        }
         QVERIFY(mini.isVisible()); QVERIFY(!window.isVisible());
         QCOMPARE(playback.generation(), generation); QCOMPARE(playback.state(), PlaybackController::State::Playing);
         QCOMPARE(audio.attempts.size(), 1); QCOMPARE(audio.stops, 0);
+        QCOMPARE(recorder.state(), StreamRecorder::State::Recording);
+        QCOMPARE(recorder.filePath(), recordingPath);
+        QCOMPARE(http.client("/theme-recording")->write("more"), qint64(4));
+        recorded += 4;
+        QTRY_COMPARE(recorder.bytesWritten(), recorded);
         QTRY_VERIFY(panel->isVisible());
         QTRY_VERIFY(contrast(glyphColor(panelButton->icon().pixmap({18,18})), panelFrame->grab().toImage().pixelColor(12,12)) >= 4.5);
         saveAppearance(mini, "mini-" + QString::number(int(type)));
@@ -3972,6 +4192,9 @@ void TuneScapeTests::testThemeWindowSynchronization()
     QCOMPARE(playback.state(), PlaybackController::State::Playing);
     saveAppearance(window, "main-dark");
     pin->setChecked(false);
+    recorder.stopRecording();
+    QCOMPARE(recorder.state(), StreamRecorder::State::Idle);
+    QCOMPARE(QFileInfo(recordingPath).size(), recorded);
     playback.stop(); QTRY_COMPARE(http.client("/live")->state(), QAbstractSocket::UnconnectedState);
 }
 
@@ -3986,7 +4209,7 @@ void TuneScapeTests::testThemeIconsAndImages()
     qApp->setStyleSheet({}); qApp->setPalette(testPalette(false)); Theme theme(*qApp);
     const auto icon = Theme::monochromeIcon(":/images/img/play30.png");
     const auto record = QIcon(":/images/img/red-save-32.png").pixmap({20,20}, dpr);
-    for (auto type : {Theme::Type::Dark, Theme::Type::Classic, Theme::Type::Cyberpunk, Theme::Type::System}) {
+    for (auto type : themeTypes()) {
         QVERIFY(theme.applyTheme(type));
         const auto normal = icon.pixmap({20,20}, dpr), disabled = icon.pixmap({20,20}, dpr, QIcon::Disabled);
         QCOMPARE(glyphColor(icon.pixmap({20,20}, dpr, QIcon::Active)), glyphColor(normal));
@@ -3997,7 +4220,8 @@ void TuneScapeTests::testThemeIconsAndImages()
         QVERIFY(faded != foreground);
         if (type == Theme::Type::Dark) QCOMPARE(foreground, QColor(Qt::white));
         else if (type == Theme::Type::System) QCOMPARE(foreground, testPalette(false).color(QPalette::ButtonText));
-        else QCOMPARE(foreground, QColor("#080a0f"));
+        else if (type == Theme::Type::Classic || type == Theme::Type::Cyberpunk) QCOMPARE(foreground, QColor("#080a0f"));
+        else QCOMPARE(foreground, qApp->property("tunescape.panelIconColor").value<QColor>());
         QCOMPARE(QIcon(":/images/img/red-save-32.png").pixmap({20,20}, dpr).toImage(), record.toImage());
     }
     QMainWindow window; Ui::MainWindow ui; ui.setupUi(&window); miniplayer mini;
@@ -4053,7 +4277,7 @@ void TuneScapeTests::testThemeScaling()
     QCOMPARE(playback.state(),PlaybackController::State::Idle); QCOMPARE(audio.attempts.size(),0);
 
     QSize menuSize;
-    for (auto type : {Theme::Type::System, Theme::Type::Dark, Theme::Type::Classic, Theme::Type::Cyberpunk}) {
+    for (auto type : themeTypes()) {
         QVERIFY(theme.applyTheme(type));
         QMenu menu;
         auto *action = menu.addAction(Theme::menuIcon(":/images/img/play30.png"), "Play");
@@ -4097,7 +4321,7 @@ void TuneScapeTests::testStationMenuAppearance()
     list.stationModel().setStations({playbackStation("Menu fixture", http.url("/live"))});
     window.show();
     const auto point = ui.tableView->visualRect(list.stationModel().index(0, 0)).center();
-    for (auto type : {Theme::Type::System, Theme::Type::Dark, Theme::Type::Classic, Theme::Type::Cyberpunk}) {
+    for (auto type : themeTypes()) {
         QVERIFY(theme.applyTheme(type));
         QStringList labels;
         int separators = 0;
@@ -4426,7 +4650,7 @@ void TuneScapeTests::testBottomBarScaling()
     QCOMPARE(window.size(), QSize(1180, 740).boundedTo(available).expandedTo(window.minimumSizeHint()));
     ui->recordLabel->setText("Recording: 123,456,789 bytes");
     view->setTrack(track);
-    for(auto type:{Theme::Type::System,Theme::Type::Dark,Theme::Type::Classic,Theme::Type::Cyberpunk}) {
+    for(auto type:themeTypes()) {
         QVERIFY(theme.applyTheme(type));
         QTRY_COMPARE(ui->cover->pixmap().toImage().pixelColor(0,0),QColor(Qt::blue));
         for(int width:{1180,980,720}) {
@@ -4484,7 +4708,7 @@ void TuneScapeTests::testBottomBarScaling()
             QVERIFY(qAbs(logicalCenter.y()-face.center().y())<=1.5);
             ui->themeButton->setIcon(original);
             if(width==720){
-                auto *menu=ui->themeButton->menu();QVERIFY(menu);QCOMPARE(menu->actions().size(),4);
+                auto *menu=ui->themeButton->menu();QVERIFY(menu);QCOMPARE(menu->actions().size(),8);
                 QSignalSpy opened(menu,&QMenu::aboutToShow);
                 QTimer::singleShot(0, menu, &QMenu::close);
                 QTest::mouseClick(ui->themeButton, Qt::LeftButton, Qt::NoModifier, face.center());
@@ -5093,8 +5317,8 @@ void TuneScapeTests::testMusicBrainzSearchVariants()
 void TuneScapeTests::testAlbumTableSelection_data()
 {
     QTest::addColumn<int>("themeType");
-    for(const auto &name:{"system","dark","classic","cyberpunk"})
-        QTest::newRow(name)<<int(QStringList{"system","dark","classic","cyberpunk"}.indexOf(name));
+    for (auto type : themeTypes())
+        QTest::newRow(QMetaEnum::fromType<Theme::Type>().valueToKey(int(type))) << int(type);
 }
 void TuneScapeTests::testAlbumTableSelection()
 {
@@ -5248,6 +5472,835 @@ void TuneScapeTests::testMetadataNetworkTrace()
     queue.request(http.url("/reentrant"),&receiver,5,done);QTRY_VERIFY(observed);QCOMPARE(completed,3);QTRY_COMPARE(http.activeConnections(),0);
 }
 
+void TuneScapeTests::testMetadataDebugLog()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QDir logs(directory.filePath("logs"));
+    const QString path = logs.filePath("musicbrainz.log");
+    music_data::MetadataDebugLog log;
+    QVERIFY(!log.enableFromArguments({"TuneScape"}, directory.path()));
+    log.write("resolver", 17, {{"phase", "disabled"}});
+    QVERIFY(!logs.exists());
+    QVERIFY(log.enableFromArguments({"TuneScape", "--metadata-debug"}, directory.path()));
+    log.write("json-transport", 17, {
+        {"url", "https://user:never-store-password@musicbrainz.org/ws/2/recording?key=never-store-query#never-store-fragment"},
+        {"finalUrl", "https://cdn.test/never-store-signed-path?access_token=never-store-cdn"},
+        {"error", "Redirected to https://user:never-store-embedded@cdn.test/secret?key=never-store-query"},
+        {"metadataError", "Error transferring https://musicbrainz.org/ws/2/recording?query=recording:%22private never-store-unescaped query%22 - server replied with status code 503"},
+        {"redirects", QJsonArray{"https://cdn.test/never-store-redirect"}},
+        {"Authorization", "Bearer never-store-authorization"},
+        {"password", "never-store-field"},
+        {"rawIcy", "StreamTitle='Krzysztof Krawczyk - Bo jesteś ty'; StreamUrl='https://radio.test/?key=never-store-icy';"},
+        {"message", "Authorization: Basic never-store-header"},
+        {"protocol", "HTTP/2"}, {"elapsedMs", 21}
+    });
+    auto contents = fileContents(path);
+    const auto records = contents.trimmed().split('\n');
+    QCOMPARE(records.size(), 2);
+    QVERIFY(!contents.contains("never-store"));
+    const auto event = QJsonDocument::fromJson(records.last()).object();
+    QCOMPARE(event["url"].toString(), QString("https://musicbrainz.org/ws/2/recording"));
+    QCOMPARE(event["finalUrl"].toString(), QString("https://cdn.test"));
+    QCOMPARE(event["metadataError"].toString(), QString("Error transferring [URL] - server replied with status code 503"));
+    QCOMPARE(event["track"].toString(), QString("17"));
+    QCOMPARE(event["elapsedMs"].toInt(), 21);
+    QVERIFY(event["rawIcy"].toString().contains(QStringLiteral("Bo jesteś ty")));
+    QVERIFY(!event["session"].toString().isEmpty());
+    QVERIFY(QDateTime::fromString(event["utc"].toString(), Qt::ISODateWithMs).isValid());
+
+    // Cross the production threshold several times and check each file,
+    // including the final complete line after successive rotations.
+    const QString payload(4000, QLatin1Char('x'));
+    for (int row = 0; row < 4100; ++row)
+        log.write("resolver", 17, {{"row", row}, {"message", payload}});
+    QCOMPARE(logs.entryList(QDir::Files), (QStringList{"musicbrainz.log", "musicbrainz.log.1", "musicbrainz.log.2"}));
+    for (const auto &name : logs.entryList(QDir::Files)) {
+        const QFileInfo info(logs.filePath(name));
+        QVERIFY(info.size() > 0);
+        QVERIFY(info.size() <= music_data::MetadataDebugLog::MaxFileSize);
+        contents = fileContents(info.absoluteFilePath());
+        QVERIFY(contents.endsWith('\n'));
+        QVERIFY(QJsonDocument::fromJson(contents.trimmed().split('\n').last()).isObject());
+    }
+    contents = fileContents(path);
+    QCOMPARE(QJsonDocument::fromJson(contents.trimmed().split('\n').last()).object()["row"].toInt(), 4099);
+}
+
+void TuneScapeTests::testNetworkRetry_data()
+{
+    QTest::addColumn<QList<int>>("statuses");
+    QTest::addColumn<int>("count");
+    QTest::addColumn<int>("finalStatus");
+    QTest::newRow("503-200") << QList<int>{503, 200} << 2 << 200;
+    QTest::newRow("503-503-200") << QList<int>{503, 503, 200} << 3 << 200;
+    QTest::newRow("exhausted") << QList<int>{503, 503, 503, 200} << 3 << 503;
+    QTest::newRow("503-then-terminal-404") << QList<int>{503, 404, 200} << 2 << 404;
+    QTest::newRow("429-502-200") << QList<int>{429, 502, 200} << 3 << 200;
+    QTest::newRow("504-200") << QList<int>{504, 200} << 2 << 200;
+    QTest::newRow("timeout-200") << QList<int>{0, 200} << 2 << 200;
+    QTest::newRow("interrupted-200") << QList<int>{-1, 200} << 2 << 200;
+    QTest::newRow("400") << QList<int>{400, 200} << 1 << 400;
+    QTest::newRow("401") << QList<int>{401, 200} << 1 << 401;
+    QTest::newRow("403") << QList<int>{403, 200} << 1 << 403;
+    QTest::newRow("404") << QList<int>{404, 200} << 1 << 404;
+    QTest::newRow("empty-success") << QList<int>{200, 200} << 1 << 200;
+}
+
+void TuneScapeTests::testNetworkRetry()
+{
+    QFETCH(QList<int>, statuses);
+    QFETCH(int, count);
+    QFETCH(int, finalStatus);
+    using Queue = music_data::JsonRequestQueue;
+    TestHttpServer http;
+    QVERIFY(http.listen());
+    QTemporaryDir diagnostics;
+    QVERIFY(diagnostics.isValid());
+    auto &logger = NetworkErrorLog::instance();
+    logger.initialize(diagnostics.path());
+    struct Finally { NetworkErrorLog &log; ~Finally() { log.shutdown(); } } guard{logger};
+    Queue queue(35, 120, {3, 2400, 75, 12}, NetworkErrorLog::Component::MusicBrainzClient);
+    QSignalSpy retry(&queue, &Queue::retryScheduled);
+    QElapsedTimer clock;
+    clock.start();
+    QList<qint64> arrivals;
+    http.onRequest = [&](QTcpSocket *socket, const QByteArray &) {
+        const auto status = statuses.value(arrivals.size(), 500);
+        arrivals.append(clock.elapsed());
+        if (status == 0)
+            return;
+        const QByteArray json = status == 200 ? "{\"recordings\":[]}" : "{}";
+        http.respond(socket, json, status < 0 ? 65536 : json.size(),
+                     QByteArray::number(status < 0 ? 200 : status) + " Test", "application/json");
+        socket->disconnectFromHost();
+    };
+    QObject first, second;
+    QList<int> completed;
+    auto result = [&](auto, const auto &response) { completed.append(response.status); };
+    queue.request(http.url("/job"), &first, 1, result);
+    if (count > 1) {
+        QTRY_VERIFY(!retry.isEmpty());
+        queue.request(http.url("/job"), &second, 2, result);
+    }
+    QTRY_COMPARE(completed.size(), count > 1 ? 2 : 1);
+    QCOMPARE(arrivals.size(), count);
+    QCOMPARE(completed.first(), finalStatus);
+    QCOMPARE(completed.last(), finalStatus);
+    for (qsizetype i = 1; i < arrivals.size(); ++i) {
+        const auto floor = statuses.at(i - 1) == 429 || statuses.at(i - 1) == 503 ? 75 : 35;
+        QVERIFY2(arrivals[i] - arrivals[i - 1] >= floor - 5, "Retry bypassed pacing or backoff");
+    }
+    queue.request(http.url("/job"), &first, 3, result);
+    QTRY_COMPARE(completed.size(), count > 1 ? 3 : 2);
+    QCOMPARE(arrivals.size(), count); // The shared final result, not an intermediate failure, is cached.
+    logger.flush();
+    const auto trace = fileContents(diagnostics.filePath("logs/network-errors.log"));
+    QCOMPARE(trace.contains("\"event\":\"retry-scheduled\""), count > 1);
+    QCOMPARE(trace.contains("\"event\":\"retry-recovered\""), count > 1 && finalStatus == 200);
+    QVERIFY(!trace.contains("\"event\":\"recovered\""));
+    QCOMPARE(trace.contains("\"event\":\"retry-exhausted\""), count == 3 && finalStatus == 503);
+    QCOMPARE(trace.contains("\"event\":\"retry-finished\""), count > 1 && finalStatus == 404);
+}
+
+void TuneScapeTests::testMusicBrainzRequestPacing()
+{
+    TestHttpServer server;
+    QVERIFY(server.listen());
+    using Queue = music_data::JsonRequestQueue;
+    music_data::MusicBrainzClient client(nullptr, server.url("/mb/"), 2000, {3, 14000, 20, 0});
+    music_data::ExternalLinksClient links;
+    links.useQueue(&client.requests(), client.baseUrl());
+    QSignalSpy searches(&client, &music_data::MusicBrainzClient::searchFinished);
+    QSignalSpy lookup(&client, &music_data::MusicBrainzClient::lookupFinished);
+    QSignalSpy group(&client, &music_data::MusicBrainzClient::groupFinished);
+    QSignalSpy relations(&links, &music_data::ExternalLinksClient::linksReady);
+    QSignalSpy wire(&client.requests(), &Queue::diagnostic);
+    QElapsedTimer clock;
+    clock.start();
+    QList<qint64> times;
+    QList<QByteArray> targets;
+    int pages = 0;
+    server.onRequest = [&](QTcpSocket *socket, const QByteArray &target) {
+        times.append(clock.nsecsElapsed());
+        targets.append(target);
+        if (target.startsWith("/mb/recording/")) {
+            socket->write("HTTP/1.1 302 Found\r\nLocation: /canonical\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        } else {
+            const bool fail = target.contains("offset=5") && ++pages == 1;
+            server.respond(socket, "{}", 2, fail ? "503 Unavailable" : "200 OK", "application/json");
+        }
+        socket->disconnectFromHost();
+    };
+    client.searchRecording("Artist - One", 1);
+    client.searchRecording("Artist - One", 2); // Coalesces while the first request is in flight.
+    client.searchRecordingPage("Artist - One", 5, 3);
+    client.getRecordingByID(RecordingId, 4);
+    client.getReleaseGroupByID(ReleaseId, 5);
+    links.getInfoByMbid(ArtistId, 6);
+    QTRY_COMPARE_WITH_TIMEOUT(searches.size(), 3, 13000);
+    QTRY_COMPARE_WITH_TIMEOUT(lookup.size(), 1, 13000);
+    QTRY_COMPARE(group.size(), 1);
+    QTRY_COMPARE(relations.size(), 1);
+    QCOMPARE(times.size(), 7);
+    QCOMPARE(server.requestCount("/canonical"), 1);
+    QCOMPARE(pages, 2);
+    QList<double> gaps;
+    for (qsizetype i = 0; i < times.size(); ++i) {
+        const auto header = server.request(targets.at(i)).toLower();
+        QVERIFY(header.contains("user-agent: tunescape/7.0.0 (https://github.com/grzesiekkedzior/tunescape)\r\n"));
+        if (i) {
+            const auto gap = (times.at(i) - times.at(i - 1)) / 1.e6;
+            gaps.append(gap);
+            QVERIFY2(gap >= 980, "Queue started a request outside the 1 s pacing interval");
+        }
+    }
+    qInfo() << "MusicBrainz server-side request gaps in ms:" << gaps;
+    QVERIFY(std::any_of(wire.cbegin(), wire.cend(), [](const auto &row) { return row.at(1).toJsonObject()["willRedirect"].toBool(); }));
+}
+
+void TuneScapeTests::testMusicBrainzProcessScope()
+{
+    using Queue = music_data::JsonRequestQueue;
+    const auto childTarget = qEnvironmentVariable("TUNESCAPE_MB_AUDIT_CHILD_URL");
+    if (!childTarget.isEmpty()) {
+        Queue queue(1000, 600, {1, 850, 30000, 0}, NetworkErrorLog::Component::MusicBrainzClient,
+                    nullptr, qEnvironmentVariable("TUNESCAPE_MB_AUDIT_BACKOFF_FILE"));
+        QObject receiver;
+        bool complete = false;
+        queue.request(QUrl(childTarget), &receiver, 1, [&](auto, const auto &) { complete = true; });
+        QTRY_VERIFY(complete);
+        return;
+    }
+    TestHttpServer server;
+    QVERIFY(server.listen());
+    QTemporaryDir state;
+    QVERIFY(state.isValid());
+    const auto backoff = state.filePath("cooldown");
+    QElapsedTimer clock;
+    clock.start();
+    QList<qint64> starts;
+    server.onRequest = [&](QTcpSocket *socket, const QByteArray &target) {
+        starts.append(clock.elapsed());
+        server.respond(socket, "{}", 2, target == "/throttle" ? "503 Unavailable" : "200 OK", "application/json");
+        socket->disconnectFromHost();
+    };
+    auto launch = [&](QProcess &child, const QString &target) {
+        auto env = QProcessEnvironment::systemEnvironment();
+        env.insert("TUNESCAPE_MB_AUDIT_CHILD_URL", server.url(target).toString());
+        env.insert("TUNESCAPE_MB_AUDIT_BACKOFF_FILE", backoff);
+        child.setProcessEnvironment(env);
+        child.start(QCoreApplication::applicationFilePath(), {"testMusicBrainzProcessScope"});
+    };
+    QProcess first, second;
+    launch(first, "/first");
+    launch(second, "/second");
+    QTRY_VERIFY(first.state() == QProcess::NotRunning && second.state() == QProcess::NotRunning);
+    QCOMPARE(first.exitCode(), 0);
+    QCOMPARE(second.exitCode(), 0);
+    QCOMPARE(starts.size(), 2);
+    qInfo() << "Loopback gap between independent TuneScape client processes in ms:" << starts.at(1) - starts.at(0);
+    QProcess throttled;
+    launch(throttled, "/throttle");
+    QTRY_COMPARE(throttled.state(), QProcess::NotRunning);
+    QCOMPARE(throttled.exitCode(), 0);
+    QCOMPARE(server.requestCount("/throttle"), 1);
+    const auto deadline = fileContents(backoff).trimmed().toLongLong();
+    QVERIFY(deadline - QDateTime::currentMSecsSinceEpoch() >= 28000);
+    QProcess restarted;
+    launch(restarted, "/after-restart");
+    QTRY_COMPARE(restarted.state(), QProcess::NotRunning);
+    QCOMPARE(restarted.exitCode(), 0);
+    QCOMPARE(server.requestCount("/after-restart"), 0);
+    QVERIFY(writeFixture(backoff, QByteArray::number(QDateTime::currentMSecsSinceEpoch() - 100)));
+    QProcess expired;
+    launch(expired, "/after-expiry");
+    QTRY_COMPARE(expired.state(), QProcess::NotRunning);
+    QCOMPARE(expired.exitCode(), 0);
+    QCOMPARE(server.requestCount("/after-expiry"), 1);
+}
+
+void TuneScapeTests::testImageNegativeCacheAudit()
+{
+    using Log = NetworkErrorLog;
+    QTemporaryDir logs;
+    QVERIFY(logs.isValid());
+    auto &logger = Log::instance();
+    logger.initialize(logs.path());
+    struct Finally { Log &log; ~Finally() { log.shutdown(); } } guard{logger};
+    TestHttpServer server;
+    QVERIFY(server.listen());
+    IconLoader loader(nullptr, 32 * 1024, 70, {350, 240, 100});
+    const auto png = imageFixture({16, 16}, Qt::blue);
+    const auto corrupt = png.left(30); // Recognizable PNG, truncated before valid image data.
+    const QByteArray html = "<!doctype html><html>do-not-log-the-body</html>";
+    server.onRequest = [&](QTcpSocket *socket, const QByteArray &target) {
+        if (target == "/timeout" && server.requestCount(target) == 1)
+            return;
+        if (target == "/limited" && server.requestCount(target) == 1)
+            socket->write("HTTP/1.1 503 Unavailable\r\nRetry-After: 1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        else if (target.startsWith("/missing/"))
+            server.respond(socket, "", 0, "404 Not Found");
+        else if (target == "/bad?token=masked" && server.requestCount(target) == 1)
+            server.respond(socket, html, html.size(), "200 OK", "text/html; charset=do-not-log-mime-parameter");
+        else if (target == "/corrupt")
+            server.respond(socket, corrupt, corrupt.size(), "200 OK", "image/png");
+        else
+            server.respond(socket, png, png.size(), "200 OK", "image/png");
+        socket->disconnectFromHost();
+    };
+    QObject receiver;
+    auto request = [&](const QString &path, int &completed, bool &ready) {
+        loader.request(server.url(path), {16, 16}, 1, &receiver, [&](auto, const auto &image) {
+            ready = !image.isNull();
+            ++completed;
+        });
+    };
+    int completed = 0;
+    bool ready = true;
+    request("/bad?token=masked", completed, ready);
+    QTRY_COMPARE(completed, 1);
+    QVERIFY(!ready);
+    request("/bad?token=masked", completed, ready);
+    QTRY_COMPARE(completed, 2);
+    QVERIFY(!ready);
+    QCOMPARE(server.requestCount("/bad?token=masked"), 1);
+    request("/corrupt", completed, ready);
+    QTRY_COMPARE(completed, 3);
+    QVERIFY(!ready);
+    request("/healthy", completed, ready);
+    QTRY_COMPARE(completed, 4);
+    QVERIFY(ready); // Different resource on the same host.
+    QTest::qWait(360);
+    request("/bad?token=masked", completed, ready);
+    QTRY_COMPARE(completed, 5);
+    QVERIFY(ready);
+    QCOMPARE(server.requestCount("/bad?token=masked"), 2);
+    request("/timeout", completed, ready);
+    QTRY_COMPARE(completed, 6);
+    QVERIFY(!ready);
+    request("/timeout", completed, ready);
+    QTRY_COMPARE(completed, 7);
+    QCOMPARE(server.requestCount("/timeout"), 1);
+    QTest::qWait(250);
+    request("/timeout", completed, ready);
+    QTRY_COMPARE(completed, 8);
+    QVERIFY(ready);
+    request("/limited", completed, ready);
+    QTRY_COMPARE(completed, 9);
+    QVERIFY(!ready);
+    QTest::qWait(180);
+    request("/limited", completed, ready);
+    QTRY_COMPARE(completed, 10);
+    QCOMPARE(server.requestCount("/limited"), 1);
+    QTest::qWait(850);
+    request("/limited", completed, ready);
+    QTRY_COMPARE(completed, 11);
+    QVERIFY(ready);
+    QCOMPARE(server.requestCount("/limited"), 2);
+    logger.flush();
+    const auto records = fileContents(logs.filePath("logs/network-errors.log"));
+    QVERIFY(records.contains("html-instead-of-image"));
+    QVERIFY(records.contains("invalid-image-data"));
+    QVERIFY(records.contains("\"contentType\":\"text/html\""));
+    QVERIFY(records.contains("\"responseBytes\":" + QByteArray::number(html.size())));
+    QVERIFY(records.contains("\"retryAfterMs\":1000"));
+    QVERIFY(!records.contains("do-not-log") && !records.contains("token=masked"));
+
+    // The existing budget is 128 KiB / at least 512 units per entry.
+    IconLoader bounded(nullptr, 32 * 1024, 3000);
+    int misses = 0;
+    auto notFound = [&](const QString &path) {
+        bounded.request(server.url(path), {16, 16}, 1, &receiver, [&](auto, const auto &pixmap) {
+            QVERIFY(pixmap.isNull());
+            ++misses;
+        });
+    };
+    notFound("/missing/oldest");
+    QTRY_COMPARE(misses, 1);
+    for (int i = 0; i < 256; ++i)
+        notFound(QString("/missing/%1").arg(i));
+    QTRY_COMPARE_WITH_TIMEOUT(misses, 257, 12000);
+    notFound("/missing/255");
+    QTRY_COMPARE(misses, 258);
+    QCOMPARE(server.requestCount("/missing/255"), 1);
+    notFound("/missing/oldest");
+    QTRY_COMPARE(misses, 259);
+    QCOMPARE(server.requestCount("/missing/oldest"), 2);
+}
+
+void TuneScapeTests::testCleanIcyEofIsNotNetworkError()
+{
+    QTemporaryDir logs;
+    QVERIFY(logs.isValid());
+    auto &logger = NetworkErrorLog::instance();
+    logger.initialize(logs.path());
+    struct Finally { NetworkErrorLog &log; ~Finally() { log.shutdown(); } } guard{logger};
+    TestHttpServer server;
+    QVERIFY(server.listen());
+    StreamReader reader;
+    reader.startStreaming(server.url("/finite"), 1);
+    QTRY_VERIFY(server.client("/finite"));
+    QVERIFY(server.respond(server.client("/finite"), "sample", 6));
+    server.client("/finite")->disconnectFromHost();
+    QTRY_COMPARE(server.activeConnections(), 0);
+    QTest::qWait(80);
+    logger.flush();
+    QVERIFY(!QFileInfo::exists(logs.filePath("logs/network-errors.log")));
+}
+
+void TuneScapeTests::testNetworkRetryCancellationAndDeadline()
+{
+    using Queue = music_data::JsonRequestQueue;
+    TestHttpServer http;
+    QVERIFY(http.listen());
+    Queue queue(10, 1500, {3, 1800, 80, 0}, NetworkErrorLog::Component::MusicBrainzClient);
+    QSignalSpy retry(&queue, &Queue::retryScheduled);
+    QElapsedTimer clock;
+    clock.start();
+    qint64 first = -1, second = -1;
+    http.onRequest = [&](QTcpSocket *socket, const QByteArray &target) {
+        if (target == "/cancel" || target == "/orphan") {
+            http.respond(socket, "{}", 2, "503 Test", "application/json");
+        } else if (target == "/retry-after" && http.requestCount(target) == 1) {
+            first = clock.elapsed();
+            socket->write("HTTP/1.1 503 Unavailable\r\nRetry-After: 1\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}");
+        } else if (target == "/long") {
+            socket->write("HTTP/1.1 503 Unavailable\r\nRetry-After: 120\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}");
+        } else {
+            if (target == "/retry-after")
+                second = clock.elapsed();
+            http.respond(socket, "{}", 2, "200 OK", "application/json");
+        }
+        socket->disconnectFromHost();
+    };
+    QObject receiver;
+    int callbacks = 0;
+    auto count = [&](auto, const auto &) { ++callbacks; };
+    queue.request(http.url("/cancel"), &receiver, 1, count);
+    QTRY_COMPARE(retry.size(), 1);
+    queue.cancel();
+    auto orphan = std::make_unique<QObject>();
+    queue.request(http.url("/orphan"), orphan.get(), 2, count);
+    QTRY_COMPARE(retry.size(), 2);
+    orphan.reset();
+    queue.request(http.url("/retry-after"), &receiver, 3, count);
+    QTRY_COMPARE(callbacks, 1);
+    QVERIFY(second - first >= 995);
+    QCOMPARE(http.requestCount("/cancel"), 1);
+    QCOMPARE(http.requestCount("/orphan"), 1);
+    queue.request(http.url("/long"), &receiver, 4, count);
+    QTRY_COMPARE(callbacks, 2);
+    QVERIFY(queue.backoffRemainingMs() > 110000);
+    queue.request(http.url("/blocked"), &receiver, 5, count);
+    QTRY_COMPARE_WITH_TIMEOUT(callbacks, 3, 2400);
+    QCOMPARE(http.requestCount("/blocked"), 0);
+    QCOMPARE(http.requestCount("/long"), 1);
+}
+
+void TuneScapeTests::testNetworkRetryCertificate()
+{
+    if (!QSslSocket::supportsSsl())
+        QSKIP("No SSL backend available");
+    // Self-signed localhost fixture. The key is public test data and is not trusted.
+    const auto cert = QByteArrayLiteral(
+        "-----BEGIN CERTIFICATE-----\n"
+        "MIIBjzCCATSgAwIBAgIUGdEekQb+cUJbrpV7CjEv4hhgfSowCgYIKoZIzj0EAwIw\n"
+        "FDESMBAGA1UEAwwJMTI3LjAuMC4xMB4XDTI2MTEyODE2MzYyM1oXDTM2MTEyNTE2\n"
+        "MzYyM1owFDESMBAGA1UEAwwJMTI3LjAuMC4xMFkwEwYHKoZIzj0CAQYIKoZIzj0D\n"
+        "AQcDQgAEW88gIIgOKPijzJK/DnXo/LndcBjIoD+6YydPSRVloKAZD7una5Qzm33C\n"
+        "NuvBbBRu93Lyjb7idZP5ldVUkR2buaNkMGIwHQYDVR0OBBYEFGY7s7hcO0+pqTwZ\n"
+        "DygwpnjHFqKnMB8GA1UdIwQYMBaAFGY7s7hcO0+pqTwZDygwpnjHFqKnMA8GA1Ud\n"
+        "EwEB/wQFMAMBAf8wDwYDVR0RBAgwBocEfwAAATAKBggqhkjOPQQDAgNJADBGAiEA\n"
+        "kHr6cTTdrUC6MfinXtYRNIhH5g9iFVfJ8l01U4uFfH8CIQCY01eTCWdEW8yNpGSk\n"
+        "Nq0/yFBZs9aEI8iRrsWC8/PnaA==\n"
+        "-----END CERTIFICATE-----\n");
+    const auto key = QByteArrayLiteral(
+        "-----BEGIN PRIVATE KEY-----\n"
+        "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgivsjstQTvdlQk+rh\n"
+        "Q7NMDc+Bm1em9tVUyZJh9hQ7Pj+hRANCAARbzyAgiA4o+KPMkr8Odej8ud1wGMig\n"
+        "P7pjJ09JFWWgoBkPu6drlDObfcI268FsFG73cvKNvuJ1k/mV1VSRHZu5\n"
+        "-----END PRIVATE KEY-----\n");
+    QSslServer server;
+    auto config = QSslConfiguration::defaultConfiguration();
+    config.setLocalCertificate(QSslCertificate(cert));
+    config.setPrivateKey(QSslKey(key, QSsl::Ec));
+    QVERIFY(!config.localCertificate().isNull());
+    QVERIFY(!config.privateKey().isNull());
+    server.setSslConfiguration(config);
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    using Queue = music_data::JsonRequestQueue;
+    Queue queue(0, 2500, {3, 7000, 50, 0}, NetworkErrorLog::Component::MusicBrainzClient);
+    QSignalSpy attempts(&queue, &Queue::diagnostic);
+    QSignalSpy retries(&queue, &Queue::retryScheduled);
+    QObject receiver;
+    int error = -1;
+    queue.request(QUrl(QStringLiteral("https://127.0.0.1:%1/").arg(server.serverPort())), &receiver, 1,
+                  [&](auto, const auto &result) { error = result.networkError; });
+    QTRY_COMPARE(error, int(QNetworkReply::SslHandshakeFailedError));
+    QCOMPARE(retries.size(), 0);
+    QCOMPARE(attempts.size(), 1);
+}
+
+void TuneScapeTests::testMetadataRetryPartialPage_data()
+{
+    QTest::addColumn<bool>("recover");
+    QTest::addColumn<bool>("changeTrack");
+    QTest::newRow("recovered") << true << false;
+    QTest::newRow("exhausted") << false << false;
+    QTest::newRow("track-changed") << false << true;
+}
+
+void TuneScapeTests::testMetadataRetryPartialPage()
+{
+    QFETCH(bool, recover);
+    QFETCH(bool, changeTrack);
+    TestHttpServer http;
+    QVERIFY(http.listen());
+    using Queue = music_data::JsonRequestQueue;
+    using Metadata = music_data::Track::MetadataState;
+    auto *client = new music_data::MusicBrainzClient(nullptr, http.url("/mb/"), 1500, {3, 8000, 80, 0});
+    auto resolver = std::make_unique<music_data::ResolverService>(client,
+        new music_data::CoverArtClient(nullptr, http.url("/cover/"), 1500),
+        new music_data::ExternalLinksClient, nullptr, 1350);
+    QSignalSpy retry(&client->requests(), &Queue::retryScheduled);
+    music_data::Track latest;
+    QObject observer;
+    connect(resolver.get(), &music_data::ResolverService::trackReady, &observer,
+            [&](const auto &track) { latest = track; });
+    int secondPage = 0, firstPage = 0, lookups = 0;
+    auto candidate = recording("One");
+    candidate["releases"] = QJsonArray{QJsonObject{{"id", ReleaseId}, {"title", "Album"},
+        {"release-group", QJsonObject{{"id", "00000000-0000-0000-0000-000000000004"},
+                                      {"title", "Album"}, {"primary-type", "Album"}}}}};
+    http.onRequest = [&](QTcpSocket *socket, const QByteArray &target) {
+        const QUrl url = QUrl::fromEncoded(target);
+        QByteArray status = "200 OK";
+        QJsonObject body;
+        if (QUrlQuery(url).queryItemValue("query").contains("Replacement")) {
+            body = {{"count", 0}, {"offset", 0}, {"recordings", QJsonArray{}}};
+        } else if (url.path() == "/mb/recording" && !QUrlQuery(url).hasQueryItem("offset")) {
+            ++firstPage;
+            body = {{"count", 6}, {"offset", 0}, {"recordings", QJsonArray{
+                candidate, recording("Different"), recording("Different"), recording("Different"), recording("Different")}}};
+        } else if (url.path() == "/mb/recording") {
+            ++secondPage;
+            if (!recover || secondPage == 1)
+                status = "503 Unavailable";
+            else
+                body = {{"count", 6}, {"offset", 5}, {"recordings", QJsonArray{recording("Other")}}};
+        } else if (url.path().startsWith("/mb/recording/")) {
+            ++lookups;
+            body = candidate;
+        } else if (url.path().startsWith("/cover/")) {
+            status = "404 Not Found";
+        }
+        const auto bytes = jsonBytes(body);
+        http.respond(socket, bytes, bytes.size(), status, "application/json");
+        socket->disconnectFromHost();
+    };
+    resolver->resolveTrack("Artist - One");
+    QTRY_VERIFY(!latest.albumCandidates.isEmpty());
+    QTRY_VERIFY(!retry.isEmpty());
+    QVERIFY(!latest.albumCandidates.isEmpty());
+    QVERIFY(latest.album.isEmpty());
+    QCOMPARE(lookups, 0);
+    if (changeTrack) {
+        resolver->resolveTrack("Replacement");
+        QTRY_COMPARE_WITH_TIMEOUT(latest.metadataState, Metadata::NoResults, 5000);
+        QCOMPARE(latest.title, QString("Replacement"));
+        QCOMPARE(secondPage, 1);
+        QCOMPARE(lookups, 0);
+        QVERIFY(latest.albumCandidates.isEmpty());
+        return;
+    }
+    QTRY_COMPARE_WITH_TIMEOUT(latest.metadataState, recover ? Metadata::Matched : Metadata::RequestError, 8000);
+    QCOMPARE(firstPage, 1);
+    QCOMPARE(secondPage, recover ? 2 : 3);
+    if (recover)
+        QCOMPARE(latest.album, QString("Album"));
+    else {
+        QCOMPARE(latest.albumCandidates.first().title, QString("Album"));
+        QVERIFY(latest.album.isEmpty());
+        QVERIFY(latest.recordingId.isEmpty());
+        QCOMPARE(lookups, 0);
+    }
+}
+
+void TuneScapeTests::testNetworkErrorLog()
+{
+    using Log = NetworkErrorLog;
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QDir logs(dir.filePath("logs"));
+    const QString file = logs.filePath("network-errors.log");
+    Log log(180);
+    log.initialize(dir.path());
+    QVERIFY(!logs.exists());
+    Log::Event success{Log::Component::IconLoader, Log::Kind::Failure, QUrl("https://example.test")};
+    success.status = 200;
+    success.networkError = QNetworkReply::NoError;
+    QElapsedTimer benchmark;
+    benchmark.start();
+    for (int i = 0; i < 10000; ++i)
+        log.record(success);
+    qInfo() << "healthy-10000-dispatch-ms" << benchmark.nsecsElapsed() / 1.e6;
+    QVERIFY(!logs.exists());
+    Log::Event event{Log::Component::IconLoader, Log::Kind::Failure,
+        QUrl("https://user:secret-pass@example.test/secret-path?token=secret-query#secret-fragment")};
+    event.status = 503;
+    event.networkError = QNetworkReply::ServiceUnavailableError;
+    event.operation = 21;
+    event.session = 22;
+    event.attempt = 2;
+    event.maxAttempts = 3;
+    event.backoffMs = 30000;
+    log.record(event);
+    log.flush();
+    const auto first = fileContents(file);
+    QVERIFY(!first.isEmpty());
+    QVERIFY(!first.contains("secret-"));
+    const auto row = QJsonDocument::fromJson(first).object();
+    QCOMPARE(row["url"].toString(), QString("https://example.test"));
+    QCOMPARE(row["operation"].toString(), QString("21"));
+    QCOMPARE(row["sourceSession"].toString(), QString("22"));
+    QCOMPARE(row["http"].toInt(), 503);
+    QVERIFY(QDateTime::fromString(row["utc"].toString(), Qt::ISODateWithMs).isValid());
+    benchmark.restart();
+    for (int i = 0; i < 5000; ++i)
+        log.record(event);
+    qInfo() << "duplicate-5000-dispatch-ms" << benchmark.nsecsElapsed() / 1.e6;
+    QTRY_VERIFY(fileContents(file).contains("repeated-errors"));
+    auto lines = fileContents(file).trimmed().split('\n');
+    QCOMPARE(lines.size(), 2);
+    QCOMPARE(QJsonDocument::fromJson(lines.last()).object()["repeats"].toInt(), 5000);
+    const auto idle = fileContents(file);
+    QTest::qWait(230);
+    QCOMPARE(fileContents(file), idle);
+
+    Log rotating;
+    rotating.initialize(dir.path());
+    for (int i = 0; i < 8500; ++i) {
+        event.kind = Log::Kind::RetryScheduled;
+        event.operation = quint64(i + 1);
+        rotating.record(event);
+        if (i % 100 == 99)
+            rotating.flush();
+    }
+    rotating.flush();
+    QCOMPARE(logs.entryList(QDir::Files),
+        (QStringList{"network-errors.log", "network-errors.log.1", "network-errors.log.2"}));
+    qint64 total = 0;
+    for (const auto &name : logs.entryList(QDir::Files)) {
+        const auto bytes = fileContents(logs.filePath(name));
+        QVERIFY(!bytes.isEmpty() && bytes.endsWith('\n') && bytes.size() <= Log::MaxFileSize);
+        QVERIFY(QJsonDocument::fromJson(bytes.trimmed().split('\n').last()).isObject());
+        total += bytes.size();
+    }
+    QVERIFY(total <= 3000000);
+    QCOMPARE(QJsonDocument::fromJson(fileContents(file).trimmed().split('\n').last())
+        .object()["operation"].toString(), QString("8500"));
+
+    // A regular file in place of the app-data directory simulates a hard write failure.
+    Log unable;
+    unable.initialize(file);
+    unable.record(event);
+    unable.flush();
+    QVERIFY(!QDir(file).exists());
+
+    QTemporaryDir shared;
+    QVERIFY(shared.isValid());
+    Log firstWriter, secondWriter;
+    firstWriter.initialize(shared.path());
+    secondWriter.initialize(shared.path());
+    auto publish = [event](Log &writer, quint64 start) mutable {
+        for (quint64 i = 0; i < 80; ++i) {
+            event.operation = start + i;
+            writer.record(event);
+        }
+    };
+    std::thread a(publish, std::ref(firstWriter), 1);
+    std::thread b(publish, std::ref(secondWriter), 81);
+    a.join(); b.join();
+    firstWriter.flush();
+    secondWriter.flush();
+    QSet<QString> operations;
+    for (const auto &line : fileContents(shared.filePath("logs/network-errors.log")).trimmed().split('\n')) {
+        const auto row = QJsonDocument::fromJson(line).object();
+        QVERIFY(row.contains("operation"));
+        operations.insert(row["operation"].toString());
+    }
+    QCOMPARE(operations.size(), 160);
+}
+
+void TuneScapeTests::testNetworkErrorComponents()
+{
+    using Log = NetworkErrorLog;
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    auto &log = Log::instance();
+    log.initialize(dir.path());
+    struct Finally { Log &log; ~Finally() { log.shutdown(); } } guard{log};
+    TestHttpServer http;
+    QVERIFY(http.listen());
+    http.onRequest = [&](QTcpSocket *socket, const QByteArray &target) {
+        if (target.startsWith("/cancel"))
+            return;
+        const auto status = target.contains("missing") ? "404 Not Found" : "503 Unavailable";
+        http.respond(socket, "", 0, status, "text/plain");
+        socket->disconnectFromHost();
+    };
+
+    QObject receiver;
+    RadioBrowserApi catalog({http.url("/")}, 1000);
+    IconLoader images;
+    StreamReader stream;
+    StreamRecorder recorder;
+    music_data::JsonRequestQueue generic(0, 1000);
+    music_data::MusicBrainzClient metadata(nullptr, http.url("/mb/"), 1000);
+    music_data::CoverArtClient cover(nullptr, http.url("/cover/"), 1000);
+    music_data::CoverArtClient missingCover(nullptr, http.url("/cover/"), 1000);
+    QSignalSpy recordingFailed(&recorder, &StreamRecorder::recordingFailed);
+    QSignalSpy missing(&missingCover, &music_data::CoverArtClient::coverFinished);
+    bool catalogDone = false, iconDone = false;
+    catalog.request(QUrl("/catalog"), &receiver, [&](auto, const auto &) { catalogDone = true; });
+    images.request(http.url("/icon"), {32, 32}, 1.0, &receiver,
+        [&](auto, const auto &) { iconDone = true; });
+    recorder.startRecording(http.url("/record"), "Station", "mp3", dir.path());
+    generic.request(http.url("/json"), &receiver, 10, [](auto, const auto &) {});
+    metadata.searchRecording("Private artist - Private title", 11);
+    cover.getCover("cover", 12);
+    missingCover.getCover("missing", 16);
+    stream.startStreaming(http.url("/cancel"), 14);
+    QTRY_VERIFY(http.client("/cancel"));
+    stream.stopStreaming();
+    // Start a second reader after the cancellation so it definitely reaches the 503.
+    stream.startStreaming(http.url("/stream"), 15);
+    QTRY_VERIFY(catalogDone && iconDone && recordingFailed.size() == 1 && missing.size() == 1);
+    const auto path = dir.filePath("logs/network-errors.log");
+    auto contents = [&] { log.flush(); return fileContents(path); };
+    for (const auto *component : {"RadioBrowserApi", "IconLoader", "StreamReader", "StreamRecorder",
+             "JsonRequestQueue", "MusicBrainzClient", "CoverArtClient"})
+        QTRY_VERIFY2(contents().contains(QByteArray("\"component\":\"") + component + "\""), component);
+    const auto output = contents();
+    QVERIFY(!output.contains("Private"));
+    QVERIFY(!output.contains("\"sourceSession\":\"14\""));
+    QVERIFY(!output.contains("\"http\":404"));
+    QVERIFY(!output.contains("/catalog") && !output.contains("/stream"));
+    log.shutdown();
+    log.initialize(path); // Cannot create its logs directory, but networking must still complete.
+    bool secondCompleted = false;
+    catalog.request(QUrl("/catalog-again"), &receiver, [&](auto, const auto &result) {
+        QCOMPARE(result.status, RadioBrowserApi::Status::NetworkError);
+        secondCompleted = true;
+    });
+    QTRY_VERIFY(secondCompleted);
+}
+
+void TuneScapeTests::testPlaybackNetworkErrorComponents()
+{
+    using Log = NetworkErrorLog;
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    auto &log = Log::instance();
+    log.initialize(dir.path());
+    struct Finally { Log &log; ~Finally() { log.shutdown(); } } guard{log};
+    TestHttpServer http;
+    QVERIFY(http.listen());
+    http.onRequest = [](QTcpSocket *socket, const QByteArray &) {
+        TestHttpServer::respond(socket, "", 0, "503 Unavailable", "text/plain");
+        socket->disconnectFromHost();
+    };
+    ControlledAudio simulated;
+    PlaybackController controller(simulated);
+    controller.play(playbackStation("Station", http.url("/media")));
+    simulated.confirmPlaying();
+    emit simulated.playbackStateChanged(simulated.active, QMediaPlayer::StoppedState);
+    const auto path = dir.filePath("logs/network-errors.log");
+    auto contents = [&] { log.flush(); return fileContents(path); };
+    QTRY_VERIFY(contents().contains("\"component\":\"PlaybackController\""));
+    if (!QMediaPlayer().isAvailable())
+        QSKIP("Controller covered; the multimedia backend is not available.");
+    // A real QMediaPlayer network error; no audio device is needed for an HTTP failure.
+    RadioAudioManager media;
+    QSignalSpy mediaFailed(&media, &RadioAudioManager::playbackError);
+    media.start(http.url("/media"), 13);
+    QTRY_VERIFY(!mediaFailed.isEmpty());
+    QTRY_VERIFY(contents().contains("\"component\":\"QMediaPlayer\""));
+    const auto output = contents();
+    for (const auto &bytes : output.trimmed().split('\n')) {
+        const auto row = QJsonDocument::fromJson(bytes).object();
+        if (row["component"] == "QMediaPlayer") {
+            QVERIFY(!row.contains("http") && !row.contains("networkError") && !row.contains("protocol"));
+            QVERIFY(row["mediaError"].toInt() > 0);
+        }
+    }
+}
+
+void TuneScapeTests::testMetadataTransportRecovery_data()
+{
+    QTest::addColumn<QString>("fault");
+    QTest::newRow("truncated-connection") << QStringLiteral("truncated");
+    QTest::newRow("tls-handshake") << QStringLiteral("tls");
+    QTest::newRow("dns-not-found") << QStringLiteral("dns");
+}
+
+void TuneScapeTests::testMetadataTransportRecovery()
+{
+    QFETCH(QString, fault);
+    if (fault == "tls" && !QSslSocket::supportsSsl())
+        QSKIP("No SSL backend available");
+    if (fault == "dns" && qEnvironmentVariableIntValue("TUNESCAPE_TEST_MB_DNS") != 1)
+        QSKIP("Opt-in system DNS check; use TUNESCAPE_TEST_MB_DNS=1.");
+    TestHttpServer http;
+    QVERIFY(http.listen());
+    QTcpServer badTlsEndpoint;
+    auto broken = http.url("/broken");
+    if (fault == "tls") {
+        QVERIFY(badTlsEndpoint.listen(QHostAddress::LocalHost));
+        connect(&badTlsEndpoint, &QTcpServer::newConnection, this, [&badTlsEndpoint] {
+            auto *socket = badTlsEndpoint.nextPendingConnection();
+            if (!socket)
+                return;
+            // Wait for ClientHello, then reply with a fatal TLS handshake_failure alert.
+            // Keeping the connection open lets Qt report TLS failure rather than EOF.
+            connect(socket, &QTcpSocket::readyRead, socket, [socket] {
+                socket->readAll();
+                socket->write(QByteArray::fromHex("15030300020228"));
+            });
+        });
+        broken = QUrl(QStringLiteral("https://127.0.0.1:%1/").arg(badTlsEndpoint.serverPort()));
+    } else if (fault == "dns") {
+        broken = QUrl(QStringLiteral("http://tunescape-metadata-audit.invalid/"));
+    }
+    http.onRequest = [](QTcpSocket *socket, const QByteArray &path) {
+        TestHttpServer::respond(socket, "{\"ok\":true}", path == "/broken" ? 1024 : 11,
+                                "200 OK", "application/json");
+        socket->disconnectFromHost();
+    };
+    using Queue = music_data::JsonRequestQueue;
+    Queue queue(0, fault == "dns" ? 12000 : 3000);
+    QObject receiver;
+    QList<Queue::Result> results;
+    auto collect = [&results](auto, const auto &result) { results.append(result); };
+    queue.request(broken, &receiver, 1, collect);
+    queue.request(http.url("/valid"), &receiver, 2, collect);
+    QTRY_COMPARE_WITH_TIMEOUT(results.size(), 2, fault == "dns" ? 15000 : 5000);
+    QVERIFY(results.at(0).data.isEmpty());
+    QVERIFY(!results.at(0).error.isEmpty());
+    if (fault == "tls")
+        QCOMPARE(results.at(0).networkError, int(QNetworkReply::SslHandshakeFailedError));
+    else if (fault != "dns")
+        QVERIFY(results.at(0).networkError != QNetworkReply::NoError);
+    QCOMPARE(results.at(1).networkError, int(QNetworkReply::NoError));
+    QCOMPARE(results.at(1).data.value("ok").toBool(), true);
+    if (fault == "dns") {
+        if (results.at(0).networkError == QNetworkReply::OperationCanceledError)
+            QSKIP("The system resolver did not return before the queue timeout; the next request completed.");
+        QCOMPARE(results.at(0).networkError, int(QNetworkReply::HostNotFoundError));
+    }
+}
+
 void TuneScapeTests::testMetadataTransientRecovery()
 {
     TestHttpServer http;QVERIFY(http.listen());music_data::JsonRequestQueue unavailable(1000,1500),limited(1000,1500);
@@ -5333,6 +6386,23 @@ void TuneScapeTests::testLiveMusicBrainzDiagnostics()
         {"kaska",QString::fromUtf8("Kaśka Sochacka / Kortez - Jak my")},{"breathe","breathe. - Darkest Days"},
         {"vic","Vic Damone - Over the Rainbow"},{"raffaella",QString::fromUtf8("Raffaella Carrà - Tanti auguri")}};
     const auto only=qEnvironmentVariable("TUNESCAPE_MB_CASE");
+    const bool audit = only == "stage7d1";
+    if (audit) {
+        cases = {
+            {"krawczyk", QStringLiteral("Krzysztof Krawczyk - Bo jesteś ty")},
+            {"rihanna-umbrella", "Rihanna - Umbrella"},
+            {"rihanna-diamonds", "Rihanna - Diamonds"},
+            {"rihanna-music", "Rihanna - Don't Stop the Music"},
+            {"michael-jackson", "Michael Jackson - Billie Jean"},
+            {"madonna", "Madonna - Like a Prayer"},
+            {"eagle-eye-cherry", "Eagle-Eye Cherry - Save Tonight"},
+            {"queen", "Queen - Bohemian Rhapsody"},
+            {"usher", "Usher feat. Pitbull - DJ Got Us Fallin' in Love"},
+            {"joe-mcbride", "Joe McBride - Lake O' the Pines"}
+        };
+        QVERIFY(music_data::MetadataDebugLog::instance().enableFromArguments(
+            {"TuneScapeTests", "--metadata-debug"}, destination));
+    }
     if(only=="norman-la")cases={{"norman-la","Norman Brown - LA Chill"}};
     if(only=="norman-spaced")cases={{"norman-spaced","Norman Brown - L. A. Chill"}};
     const auto customTitle=qEnvironmentVariable("TUNESCAPE_MB_TITLE"),customArtist=qEnvironmentVariable("TUNESCAPE_MB_ARTIST");
@@ -5340,7 +6410,9 @@ void TuneScapeTests::testLiveMusicBrainzDiagnostics()
     if(!customRaw.isEmpty()||!customTitle.isEmpty())cases={{only.isEmpty()?"custom":only,!customRaw.isEmpty()?customRaw:customArtist.isEmpty()?customTitle:customArtist+" - "+customTitle}};
     window.show();
     for(const auto &item:cases){
-        if(!only.isEmpty()&&only!=item.first)continue;
+        if(!audit&&!only.isEmpty()&&only!=item.first)continue;
+        // Never burst across tracks even when a case fails immediately.
+        if(audit&&!summaries.isEmpty())QTest::qWait(1100);
         if(backoff>60000){summaries.append(QJsonObject{{"case",item.first},{"notRun","MusicBrainz Retry-After exceeds diagnostic wait budget"}});continue;}
         if(backoff>0)QTest::qWait(int(backoff)+100);
         backoff=0;latest={};settled=false;metadata.clear();finalState={};sequence=0;jsonGets=0;imageGets=0;statuses={};returnedRows=0;rejections={};accepted.clear();

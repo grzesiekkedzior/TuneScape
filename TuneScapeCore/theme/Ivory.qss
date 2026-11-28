@@ -1,0 +1,5 @@
+/* Ivory. Shared states use the matching Theme palette in Collection.qss. */
+QWidget {
+    background-color: #F2EFE8;
+    color: #38342E;
+}

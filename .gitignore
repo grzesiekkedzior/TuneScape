@@ -77,3 +77,12 @@ CMakeLists.txt.user*
 desktop.ini
 
 STAGE*.md
+musicbrainz.log
+musicbrainz.log.[12]
+musicbrainz-log.lock
+network-errors.log
+network-errors.log.[12]
+network-errors-log.lock
+error_log.txt
+musicbrainz-backoff
+musicbrainz-backoff.lock

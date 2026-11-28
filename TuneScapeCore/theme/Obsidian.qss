@@ -1,0 +1,5 @@
+/* Obsidian. Shared states use the matching Theme palette in Collection.qss. */
+QWidget {
+    background-color: #141414;
+    color: #F1E9DF;
+}

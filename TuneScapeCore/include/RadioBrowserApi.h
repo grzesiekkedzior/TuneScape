@@ -2,6 +2,7 @@
 #define RADIOBROWSERAPI_H
 
 #include <QDeadlineTimer>
+#include <QElapsedTimer>
 #include <QDnsLookup>
 #include <QHash>
 #include <QJsonArray>
@@ -44,8 +45,10 @@ private:
         QMetaObject::Connection receiverDestroyed;
         QList<QUrl> mirrors;
         QPointer<QNetworkReply> reply;
+        QElapsedTimer attemptTime;
         int nextMirror = 0;
         bool waitingForDns = false;
+        bool hadNotableFailure = false;
     };
 
     void resolve(RequestId id);

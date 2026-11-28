@@ -1,0 +1,5 @@
+/* Nordic. Shared states use the matching Theme palette in Collection.qss. */
+QWidget {
+    background-color: #2E3440;
+    color: #ECEFF4;
+}

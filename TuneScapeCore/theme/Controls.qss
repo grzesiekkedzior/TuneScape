@@ -25,3 +25,7 @@ QFrame#Frame QPushButton#maxWindow {
 }
 
 QFrame#Frame QDial { background-color: transparent; }
+
+/* Preserve the dialog default; collection themes override this semantic text role. */
+QLabel[secondaryText="true"] { color: palette(mid); }
+StationDetailsDialog { background-color: palette(window); }

@@ -8,7 +8,9 @@ class MusicBrainzClient : public QObject
 {
     Q_OBJECT
 public:
-    explicit MusicBrainzClient(QObject *parent = nullptr, QUrl base = QUrl("https://musicbrainz.org/ws/2/"), int timeoutMs = 8000);
+    explicit MusicBrainzClient(QObject *parent = nullptr);
+    MusicBrainzClient(QObject *parent, QUrl base, int timeoutMs = 8000, JsonRequestQueue::RetryPolicy policy = {},
+                      QString backoffFile = {});
     void searchRecording(const QString &query, quint64 token = 0);
     void searchRecordingPage(const QString &query, int offset, quint64 token, bool alternative = false);
     void getRecordingByID(const QString &mbid, quint64 token = 0);

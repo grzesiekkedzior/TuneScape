@@ -75,6 +75,24 @@ TuneScape uses open services and community-maintained data:
 
 Availability and accuracy of station streams and metadata depend on their respective providers.
 
+### Local network diagnostics
+
+TuneScape automatically logs significant network errors and retry outcomes to
+`network-errors.log` in the app's local data directory. The file is created on
+the first logged error. On Windows, look in
+`%LOCALAPPDATA%\TuneScape\logs`; on Linux, the usual location is
+`~/.local/share/TuneScape/logs` (or under `$XDG_DATA_HOME`).
+
+Each of the three files (active, `.1`, and `.2`) is limited to 1,000,000
+bytes. Repeated errors are summarized in 30-second windows. The automatic
+log excludes track history, URL paths and query strings, credentials, and
+response bodies. TuneScape does not upload these logs.
+
+For more detailed MusicBrainz troubleshooting, launch TuneScape with
+`--metadata-debug` to write a separate `musicbrainz.log` in the same
+directory. This opt-in log can include artist names and track titles; review
+it before sharing.
+
 ## Contributing
 
 Contributions are welcome. You can help by:

@@ -1,5 +1,6 @@
 #include "include/RadioBrowserApi.h"
 #include "include/AppVersion.h"
+#include "include/NetworkErrorLog.h"
 
 #include <QJsonDocument>
 #include <QNetworkReply>
@@ -10,6 +11,7 @@
 namespace {
 constexpr int MaxMirrorAttempts = 3;
 constexpr int DiscoveryTimeoutMs = 4000;
+using NetLog = NetworkErrorLog;
 }
 
 RadioBrowserApi::RadioBrowserApi(QObject *parent)
@@ -131,6 +133,12 @@ void RadioBrowserApi::discoveryFinished()
 
 void RadioBrowserApi::finishDiscovery(const QString &error, Status failureStatus)
 {
+    if (!error.isEmpty()) {
+        NetLog::Event event{NetLog::Component::RadioBrowserApi,
+            failureStatus == Status::Timeout ? NetLog::Kind::Timeout : NetLog::Kind::DnsFailure, {}};
+        event.url.setHost(QStringLiteral("radio-browser.info"));
+        NetLog::instance().record(event);
+    }
     m_discovering = false;
     m_dnsTimeout.stop();
     if (!m_dns.isFinished())
@@ -165,6 +173,7 @@ void RadioBrowserApi::startAttempt(RequestId id)
     QNetworkRequest request(url);
     request.setRawHeader("Accept", "application/json");
     request.setHeader(QNetworkRequest::UserAgentHeader, AppVersion::userAgent());
+    it->attemptTime.start();
     auto *reply = m_network.get(request);
     it->reply = reply;
 
@@ -207,6 +216,15 @@ void RadioBrowserApi::attemptFinished(RequestId id, QNetworkReply *reply)
         return;
     }
 
+    if (it->hadNotableFailure) {
+        auto event = NetLog::fromReply(NetLog::Component::RadioBrowserApi, *reply);
+        event.kind = NetLog::Kind::Recovered;
+        event.operation = id;
+        event.attempt = it->nextMirror;
+        event.maxAttempts = int(qMin<qsizetype>(it->mirrors.size(), MaxMirrorAttempts));
+        event.elapsedMs = it->attemptTime.elapsed();
+        NetLog::instance().record(event);
+    }
     complete(id, {data.isEmpty() ? Status::EmptyResult : Status::Success, data, {}});
 }
 
@@ -215,6 +233,27 @@ void RadioBrowserApi::attemptFailed(RequestId id, Result result)
     auto it = m_operations.find(id);
     if (it == m_operations.end())
         return;
+    if (it->reply) {
+        auto event = NetLog::fromReply(NetLog::Component::RadioBrowserApi, *it->reply);
+        if (result.status == Status::Timeout)
+            event.kind = NetLog::Kind::Timeout;
+        else if (result.status == Status::InvalidResponse
+                 || (event.networkError == QNetworkReply::NoError && event.status < 400))
+            event.kind = NetLog::Kind::InvalidResponse;
+        event.operation = id;
+        event.attempt = it->nextMirror;
+        event.maxAttempts = int(qMin<qsizetype>(it->mirrors.size(), MaxMirrorAttempts));
+        event.elapsedMs = it->attemptTime.elapsed();
+        if (NetLog::notable(event)) {
+            it->hadNotableFailure = true;
+            NetLog::instance().record(event);
+            if (event.maxAttempts > 1) {
+                event.kind = event.attempt < event.maxAttempts
+                    ? NetLog::Kind::RetryScheduled : NetLog::Kind::RetryExhausted;
+                NetLog::instance().record(event);
+            }
+        }
+    }
     releaseReply(*it);
     if (it->nextMirror >= qMin<qsizetype>(it->mirrors.size(), MaxMirrorAttempts)) {
         complete(id, std::move(result));

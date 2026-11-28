@@ -1,7 +1,6 @@
 #ifndef RADIOAUDIOMANAGER_H
 #define RADIOAUDIOMANAGER_H
 
-#include <QFile>
 #include <QMediaPlayer>
 #include <QPointer>
 #include <memory>
@@ -28,14 +27,11 @@ signals:
     void systemResumed();
 
 private:
-    void logError(const QString &error);
     void initializeAudio();
 
     QPointer<QMediaPlayer> m_player;
     QAudioOutput *m_audioOutput = nullptr;
     int m_volume = 100;
-    int m_logLineCount = 0;
-    QFile m_logFile{"error_log.txt"};
 #ifdef Q_OS_WIN
     std::unique_ptr<QAbstractNativeEventFilter> m_powerFilter;
 #endif

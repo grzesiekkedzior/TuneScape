@@ -24,7 +24,10 @@ MainWindow::MainWindow(Theme &theme, QWidget *parent, RadioBrowserApi *catalog, 
     QMenu *themeMenu = new QMenu(ui->themeButton);
     auto *themes = new QActionGroup(themeMenu);
     const auto addTheme = [this, themeMenu, themes](const QString &label, Theme::Type type) {
-        auto *action = themeMenu->addAction(label);
+        QPixmap swatch(QSize(16, 16) * devicePixelRatioF());
+        swatch.setDevicePixelRatio(devicePixelRatioF());
+        swatch.fill(m_theme.accentColor(type));
+        auto *action = themeMenu->addAction(QIcon(swatch), label);
         themes->addAction(action);
         action->setCheckable(true);
         action->setChecked(type == m_theme.currentTheme());
@@ -36,6 +39,10 @@ MainWindow::MainWindow(Theme &theme, QWidget *parent, RadioBrowserApi *catalog, 
     addTheme(tr("Dark"), Theme::Type::Dark);
     addTheme(tr("Classic"), Theme::Type::Classic);
     addTheme(tr("Cyberpunk"), Theme::Type::Cyberpunk);
+    addTheme(tr("Nordic"), Theme::Type::Nordic);
+    addTheme(tr("Graphite"), Theme::Type::Graphite);
+    addTheme(tr("Ivory"), Theme::Type::Ivory);
+    addTheme(tr("Obsidian"), Theme::Type::Obsidian);
     ui->themeButton->setMenu(themeMenu);
     ui->themeButton->setPopupMode(QToolButton::InstantPopup);
     ui->licencesTextBrowser->setSource(QUrl("qrc:/src/files/licenses_qtextbrowser.html"));
@@ -104,7 +111,7 @@ void MainWindow::set_icon_btn()
 {
     ui->stop->setIcon(Theme::panelIcon(":/images/img/stop30.png"));
     ui->previous->setIcon(Theme::panelIcon(":/images/img/prev30.png"));
-    ui->playPause->setIcon(Theme::monochromeIcon(":/images/img/play30.png", Qt::white));
+    ui->playPause->setIcon(Theme::accentIcon(":/images/img/play30.png"));
     ui->next->setIcon(Theme::panelIcon(":/images/img/next30.png"));
     ui->volume->setIcon(Theme::panelIcon(":/images/img/audioplay.png"));
     ui->infoApp->setIcon(Theme::panelIcon(":/images/img/iconmonstr-info-48.png"));

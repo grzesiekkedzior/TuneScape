@@ -1,0 +1,5 @@
+/* Graphite. Shared states use the matching Theme palette in Collection.qss. */
+QWidget {
+    background-color: #202020;
+    color: #F0F0F0;
+}

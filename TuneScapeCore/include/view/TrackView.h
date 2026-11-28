@@ -32,6 +32,7 @@ private:
     QPointer<QTextBrowser> m_links, m_description;
     QPointer<IconLoader> m_images;
     IconLoader::RequestId m_request = 0;
+    QMetaObject::Connection m_coverTransport;
     quint64 m_generation = 0;
     bool m_stationActive = false;
     QPixmap m_defaultCover;

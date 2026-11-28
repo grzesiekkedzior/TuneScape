@@ -1,8 +1,17 @@
 #include "include/music_data/clients/MusicBrainzClient.h"
+#include <QDir>
+#include <QStandardPaths>
 #include <QRegularExpression>
 #include <QJsonArray>
 #include <QElapsedTimer>
 using namespace music_data;
+namespace {
+QString backoffFile()
+{
+    const auto path = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    return path.isEmpty() ? QString() : QDir(path).filePath("musicbrainz-backoff");
+}
+}
 namespace {
 bool stationCaption(const QString &text)
 {
@@ -20,8 +29,14 @@ QString normalizedInitialism(const QString &value)
     return letters+' '+value.mid(match.capturedLength());
 }
 }
-MusicBrainzClient::MusicBrainzClient(QObject *parent, QUrl base, int timeoutMs)
-    : QObject(parent), m_base(base), m_requests(1000, timeoutMs, this) {}
+MusicBrainzClient::MusicBrainzClient(QObject *parent)
+    : MusicBrainzClient(parent, QUrl("https://musicbrainz.org/ws/2/"), 8000,
+                        JsonRequestQueue::RetryPolicy::musicBrainz(), backoffFile()) {}
+
+MusicBrainzClient::MusicBrainzClient(QObject *parent, QUrl base, int timeoutMs, JsonRequestQueue::RetryPolicy policy,
+                                   QString backoffPath)
+    : QObject(parent), m_base(base), m_requests(1000, timeoutMs, policy,
+        NetworkErrorLog::Component::MusicBrainzClient, this, std::move(backoffPath)) {}
 
 QString MusicBrainzClient::comparableText(const QString &text)
 {

@@ -1,4 +1,5 @@
 #include "include/radiolist.h"
+#include "include/music_data/MetadataDebugLog.h"
 #include "ui_mainwindow.h"
 #include "include/WindowPresentation.h"
 #include <QCoreApplication>
@@ -591,6 +592,11 @@ void RadioList::handleDataReceived(quint64 generation, const QString &data)
     const QString title = match.captured(1).trimmed().normalized(QString::NormalizationForm_C);
     if (title == m_trackTitle)
         return;
+    if (auto &log = music_data::MetadataDebugLog::instance(); log.isEnabled()) {
+        log.write("icy", 0, {{"phase", "stream-title"},
+            {"playbackSession", QString::number(generation)}, {"rawIcy", match.captured()},
+            {"normalizedTitle", title}});
+    }
     m_trackTitle = title;
     playerUIController.setMetadata(title);
     emit trackTitleReceived(title);

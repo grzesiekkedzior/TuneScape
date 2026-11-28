@@ -3,6 +3,7 @@ src/Country.cpp
 src/FavoriteManager.cpp
 src/IconLoader.cpp
 src/M3UHandler.cpp
+src/NetworkErrorLog.cpp
 src/Menu.cpp
 src/StationDetailsDialog.cpp
 src/controller/PlaybackController.cpp
@@ -16,6 +17,7 @@ src/music_data/clients/CoverArtClient.cpp
 src/music_data/clients/ExternalLinksClient.cpp
 src/music_data/clients/MusicBrainzClient.cpp
 src/music_data/clients/JsonRequestQueue.cpp
+src/music_data/MetadataDebugLog.cpp
 src/music_data/services/ResolverService.cpp
 src/radioaudiomanager.cpp
 src/radioexplorer.cpp
@@ -35,7 +37,10 @@ include/FavoriteManager.h
 include/IconLoader.h
 include/M3UHandler.h
 include/Menu.h
+include/NetworkErrorLog.h
+include/RotatingLog.h
 include/RadioBrowserApi.h
+include/RetryAfter.h
 include/StationDetailsDialog.h
 include/controller/PlaybackController.h
 include/controller/PlayerUIController.h
@@ -52,6 +57,7 @@ include/music_data/clients/JsonRequestQueue.h
 include/music_data/models/Artist.h
 include/music_data/models/QueryData.h
 include/music_data/models/Track.h
+include/music_data/MetadataDebugLog.h
 include/music_data/services/ResolverService.h
 include/radioaudiomanager.h
 include/radioexplorer.h

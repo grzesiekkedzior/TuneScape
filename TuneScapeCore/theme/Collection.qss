@@ -1,0 +1,140 @@
+/* Shared color rules for Nordic, Graphite, Ivory and Obsidian.
+   Controls.qss and MainWindow.qss retain the accepted widget geometry. */
+QWidget {
+    selection-background-color: @selected;
+    selection-color: @text;
+}
+StationDetailsDialog { background: @background; }
+QLabel { background: transparent; }
+QLabel[secondaryText="true"] { color: @muted; }
+QPushButton, QToolButton {
+    background: @surface;
+    color: @text;
+    border-color: @line;
+}
+QPushButton:hover:enabled, QToolButton:hover:enabled {
+    background: @hover;
+    border-color: @accent;
+}
+QPushButton:pressed:enabled, QToolButton:pressed:enabled,
+QPushButton:checked:enabled, QToolButton:checked:enabled {
+    background: @selected;
+    color: @text;
+    border-color: @accent;
+}
+QPushButton:focus, QToolButton:focus, QLineEdit:focus, QComboBox:focus,
+QSpinBox:focus, QDoubleSpinBox:focus, QTextEdit:focus, QPlainTextEdit:focus {
+    border-color: @accent;
+}
+QPushButton:disabled, QToolButton:disabled,
+QWidget#centralwidget QPushButton:disabled, QWidget#centralwidget QToolButton:disabled {
+    background: @sidebar;
+    color: @muted;
+    border-color: @line;
+}
+QWidget#centralwidget QPushButton:checked:enabled,
+QWidget#centralwidget QToolButton:checked:enabled {
+    background: @selected;
+    border-color: @accent;
+}
+QWidget#centralwidget QPushButton#playPause { color: @accentText; }
+QWidget#centralwidget QPushButton#playPause:disabled {
+    background: @sidebar;
+    border-color: @line;
+}
+QWidget#centralwidget QPushButton#record:checked:enabled,
+QWidget#centralwidget QPushButton#record:pressed:enabled {
+    color: @record;
+    border-color: @record;
+}
+QWidget:disabled, QWidget#centralwidget QWidget:disabled { color: @muted; }
+QLineEdit {
+    min-height: 25px;
+    border-radius: 15px;
+    border: 1px solid @line;
+    padding: 5px 10px;
+}
+QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QTextEdit, QPlainTextEdit, QTextBrowser,
+QListView, QTreeView, QTableView, QTableWidget {
+    background: @surface;
+    color: @text;
+    alternate-background-color: @hover;
+    selection-background-color: @selected;
+    selection-color: @text;
+    placeholder-text-color: @muted;
+    border-color: @line;
+}
+QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled {
+    background: @sidebar;
+    color: @muted;
+}
+QLabel:disabled { color: @muted; }
+QTableView { border: none; }
+QTableView::item { border: none; }
+QAbstractItemView::item:hover { background: @hover; }
+QAbstractItemView::item:selected { background: @selected; color: @text; }
+QAbstractItemView::item:focus { border-color: @accent; }
+QHeaderView, QHeaderView::section, QTableCornerButton::section {
+    background: @surface;
+    color: @text;
+    border-color: @line;
+}
+QHeaderView::section:hover, QHeaderView::section:checked {
+    background: @hover;
+    color: @text;
+}
+QComboBox QAbstractItemView { background: @surface; color: @text; }
+QTabWidget::pane { background: @background; border-color: @line; top: 1px; }
+QTabBar::tab { background: @surface; color: @muted; border-color: @line; }
+QTabBar::tab:selected { background: @selected; color: @text; border-color: @accent; }
+QTabBar::tab:hover { background: @hover; color: @text; }
+QTabBar::tab:disabled { background: @sidebar; color: @muted; }
+QMenuBar { background: @sidebar; color: @text; }
+QMenuBar::item:selected, QMenuBar::item:pressed { background: @selected; color: @text; }
+QMenuBar::item:disabled { color: @muted; }
+QToolTip {
+    background: @surface;
+    color: @text;
+    border: 1px solid @line;
+}
+QScrollBar { background: @sidebar; border-color: @line; }
+QScrollBar::handle { background: @line; border-color: @line; }
+QScrollBar::handle:hover, QWidget#centralwidget QScrollBar::handle:hover { background: @accent; }
+QScrollBar::add-page, QScrollBar::sub-page { background: @sidebar; }
+QSlider::groove:horizontal, QSlider::groove:vertical,
+QSlider::add-page:horizontal, QSlider::add-page:vertical { background: @line; border-color: @line; }
+QSlider::sub-page:horizontal, QSlider::sub-page:vertical { background: @accent; }
+QSlider::handle:horizontal, QSlider::handle:vertical { background: @accent; border-color: @accent; }
+QSlider::handle:hover, QSlider::handle:focus { background: @text; }
+QSlider::handle:disabled { background: @muted; border-color: @line; }
+QProgressBar { background: @surface; color: @text; border-color: @line; }
+QProgressBar::chunk { background: @selected; }
+QCheckBox, QRadioButton, QGroupBox { background: transparent; color: @text; border-color: @line; }
+QStatusBar { background: @sidebar; color: @muted; }
+QFrame#Frame { background: @background; color: @text; }
+
+/* Retain the accepted Dark indicator metrics; provide explicit colors on native dark desktops. */
+QRadioButton::indicator {
+    width: 9px;
+    height: 9px;
+    border: 2px solid @muted;
+    border-radius: 6px;
+    background: @surface;
+}
+QCheckBox::indicator {
+    width: 12px;
+    height: 12px;
+    border: 1px solid @muted;
+    background: @surface;
+}
+QRadioButton::indicator:checked, QCheckBox::indicator:checked {
+    background: @accent;
+    border-color: @accent;
+}
+QCheckBox::indicator:checked { image: url(:/images/img/checkmark.svg); }
+QRadioButton::indicator:hover:enabled, QCheckBox::indicator:hover:enabled,
+QRadioButton::indicator:focus, QCheckBox::indicator:focus { border-color: @text; }
+QRadioButton::indicator:disabled, QCheckBox::indicator:disabled {
+    border-color: @muted;
+    background: @sidebar;
+}

@@ -34,6 +34,7 @@ private:
     void trace(quint64 token, QJsonObject event);
     void publish();
     void beginSearch();
+    void startSearchDeadline();
     void handleSavedGroup(quint64 token, const QJsonObject &json, int status, const QString &error);
     void collectAlbums(const QMap<QString,QJsonObject> &recordings);
     bool applySavedAlbum();
@@ -49,6 +50,7 @@ private:
     QString m_searchQuery;
     QJsonArray m_searchRows;
     QTimer m_searchDeadline;
+    QElapsedTimer m_searchClock;
     int m_searchPages = 0;
     int m_searchTotal = -1;
     bool m_alternativeSearch = false;

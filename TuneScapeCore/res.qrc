@@ -76,5 +76,10 @@
         <file>theme/Cyberpunk.qss</file>
         <file>theme/Controls.qss</file>
         <file>theme/MainWindow.qss</file>
+        <file>theme/Nordic.qss</file>
+        <file>theme/Graphite.qss</file>
+        <file>theme/Ivory.qss</file>
+        <file>theme/Obsidian.qss</file>
+        <file>theme/Collection.qss</file>
     </qresource>
 </RCC>

@@ -1,4 +1,5 @@
 #include "include/music_data/services/ResolverService.h"
+#include "include/music_data/MetadataDebugLog.h"
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <climits>
@@ -105,6 +106,18 @@ ResolverService::ResolverService(MusicBrainzClient *mbc, CoverArtClient *cac, Ex
     elc->useQueue(&mbc->requests(), mbc->baseUrl());
     connect(mbc, &MusicBrainzClient::diagnostic, this, &ResolverService::trace);
     m_searchDeadline.setSingleShot(true);
+    m_searchDeadline.setTimerType(Qt::PreciseTimer);
+    connect(&mbc->requests(), &JsonRequestQueue::retryScheduled, this, [this](quint64 token, qint64 attemptWindow) {
+        if (token != m_generation || !m_searchDeadline.isActive()
+            || (m_stage != Stage::Search && m_stage != Stage::Preference))
+            return;
+        // Preserve the original search budget in the absence of failures. A real retry
+        // may wait through backoff without changing the matching or pagination rules.
+        const auto remainingBudget = m_musicBrainzClient->requests().operationBudgetMs() - m_searchClock.elapsed();
+        const auto desired = qMin(remainingBudget, attemptWindow + m_searchBudgetMs);
+        if (desired > m_searchDeadline.remainingTime())
+            m_searchDeadline.start(int(desired));
+    });
     connect(&m_searchDeadline, &QTimer::timeout, this, [this] {
         if (m_stage != Stage::Search && m_stage != Stage::Preference) return;
         const bool preference=m_stage==Stage::Preference;
@@ -144,6 +157,7 @@ ResolverService::ResolverService(MusicBrainzClient *mbc, CoverArtClient *cac, Ex
 void ResolverService::trace(quint64 token, QJsonObject event)
 {
     if (token != m_generation) return;
+    MetadataDebugLog::instance().write("resolver", token, event);
     auto logged=event; logged.remove("input"); logged.remove("token");
     qCDebug(metadataLog).noquote() << QJsonDocument(logged).toJson(QJsonDocument::Compact);
     emit diagnostic(token, event);
@@ -158,7 +172,9 @@ void ResolverService::publish()
     static const QStringList stages={"idle","preference","search","lookup","enrich"};
     trace(token,{{"phase","result"},{"state",states.value(int(m_track.metadataState))},{"coverState",covers.value(int(m_track.coverState))},
         {"stage",stages.value(int(m_stage))},{"recordingId",m_track.recordingId},{"releaseId",m_track.releaseId},{"releaseGroupId",m_track.releaseGroupId},
-        {"albumOrigin",origins.value(int(m_track.albumOrigin))},{"candidateCount",m_track.albumCandidates.size()}});
+        {"albumOrigin",origins.value(int(m_track.albumOrigin))},{"candidateCount",m_track.albumCandidates.size()},
+        {"album",m_track.album},{"releaseDate",m_track.releaseDate},{"coverUrl",m_track.coverUrl},
+        {"metadataError",m_track.metadataError},{"coverError",m_track.coverError}});
     if(token==m_generation) emit trackReady(m_track);
 }
 ResolverService::~ResolverService()
@@ -190,6 +206,12 @@ void ResolverService::resolveTrack(const QString &query)
     const auto next = key(data.artist) + QChar(0x1f) + key(data.title);
     if (!m_key.isEmpty() && m_key == next) return;
     cancel();
+    if (auto &log = MetadataDebugLog::instance(); log.isEnabled()) {
+        log.write("resolver", m_generation, {{"phase", "normalize"}, {"input", query},
+            {"artist", data.artist}, {"title", data.title}, {"normalizedArtist", key(data.artist)},
+            {"normalizedTitle", MusicBrainzClient::comparableTitle(MusicBrainzClient::titleVersion(data.title).first)},
+            {"valid", MusicBrainzClient::isValidTrack(data)}});
+    }
     if (!MusicBrainzClient::isValidTrack(data)) return;
     m_query = data;
     m_key = next;
@@ -202,8 +224,15 @@ void ResolverService::resolveTrack(const QString &query)
     m_stage=m_savedAlbum.isEmpty()?Stage::Search:Stage::Preference;
     if(m_savedAlbum.isEmpty())beginSearch();
     else{const auto token=m_generation;
-        m_searchDeadline.start(int(qMin(qint64(INT_MAX),qint64(m_searchBudgetMs)+m_musicBrainzClient->requests().backoffRemainingMs())));
+        startSearchDeadline();
         publish();if(token==m_generation)m_musicBrainzClient->getReleaseGroupByID(m_savedAlbum,token);}
+}
+void ResolverService::startSearchDeadline()
+{
+    auto &queue = m_musicBrainzClient->requests();
+    m_searchClock.start();
+    const auto budget = qMin(qint64(queue.operationBudgetMs()), m_searchBudgetMs + queue.backoffRemainingMs());
+    m_searchDeadline.start(int(budget));
 }
 void ResolverService::beginSearch()
 {
@@ -211,7 +240,7 @@ void ResolverService::beginSearch()
     m_stage = Stage::Search;
     // A server-mandated wait is not time spent searching. Keep the active search/HTTP budgets unchanged.
     const auto backoff=m_musicBrainzClient->requests().backoffRemainingMs();
-    m_searchDeadline.start(int(qMin(qint64(INT_MAX),qint64(m_searchBudgetMs)+backoff)));
+    startSearchDeadline();
     trace(token, {{"phase", "query"}, {"input", m_searchQuery}, {"artist", m_query.artist}, {"title", m_query.title},{"backoffMs",backoff}});
     if (token != m_generation || m_stage != Stage::Search) return;
     publish(); // Keep trustworthy stream text even if enrichment fails.
@@ -323,6 +352,10 @@ void ResolverService::handleSearchResult(quint64 token, const QJsonObject &json)
         m_stage = Stage::Idle;
         m_track.metadataState = Track::MetadataState::RequestError;
         m_track.metadataError = tr("Invalid metadata search response");
+        NetworkErrorLog::Event event{NetworkErrorLog::Component::MusicBrainzClient,
+                                     NetworkErrorLog::Kind::InvalidResponse, m_musicBrainzClient->baseUrl()};
+        event.session = token;
+        NetworkErrorLog::instance().record(event);
         trace(token, {{"phase", "search-decision"}, {"outcome", "invalid-response"}});
         if (token == m_generation) publish();
         return;

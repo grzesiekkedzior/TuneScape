@@ -32,7 +32,7 @@ void PlayerUIController::updatePlaybackControls(bool canPause)
     const QIcon icon = Theme::monochromeIcon(canPause ? PauseIconPath : PlayIconPath);
     const auto action = canPause ? tr("Pause") : tr("Play");
 
-    m_ui->playPause->setIcon(Theme::monochromeIcon(canPause ? PauseIconPath : PlayIconPath, Qt::white));
+    m_ui->playPause->setIcon(Theme::accentIcon(canPause ? PauseIconPath : PlayIconPath));
     m_miniPlayer->getMui()->play->setIcon(icon);
     m_ui->playPause->setToolTip(action);
     m_miniPlayer->getMui()->play->setToolTip(action);
