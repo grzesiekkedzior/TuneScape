@@ -1,0 +1,20 @@
+TuneScape Windows staging — Qt Image Formats runtime
+
+qwebp.dll is the official dynamically loaded Qt Image Formats WebP plugin.
+TuneScape does not modify or implement a separate WebP decoder.
+
+Qt Image Formats 6.12.0
+Upstream sources and license files: https://github.com/qt/qtimageformats/tree/v6.12.0
+Qt offers this module under LGPL v3, GPL v2, or its commercial terms; see the
+actual source files and LICENSES directory:
+https://doc.qt.io/qt-6.12/qtimageformats-index.html#licenses-and-attributions
+
+Qt can build qwebp with bundled libwebp (BSD-3-Clause). Its copyright, conditions
+and disclaimer are included in libwebp-BSD-3-Clause.txt. See also:
+https://doc.qt.io/qt-6.12/qtimageformats-attribution-libwebp.html
+
+This is a staging notice, not a complete release license bundle. Before public
+distribution, include the applicable Qt and dependency license texts with the
+release and provide the corresponding sources or a compliant source mechanism
+as required by the selected licenses. Include notices for any separately linked
+codec shown by the staged plug-in's import list.

@@ -1,7 +1,9 @@
 #include <QApplication>
+#include <QDebug>
 #include <QStandardPaths>
 #include "include/AppVersion.h"
 #include "include/NetworkErrorLog.h"
+#include "include/WebPProbe.h"
 #include "include/mainwindow.h"
 #include "include/music_data/MetadataDebugLog.h"
 #include "include/theme.h"
@@ -9,11 +11,18 @@
 int main(int argc, char *argv[])
 {
     QApplication a(argc, argv);
+    const auto arguments = a.arguments();
+    if (arguments.contains(QStringLiteral("--verify-webp"))) {
+        if (webp_probe::canDecode())
+            return 0;
+        qWarning() << "WebP verification failed. Image formats:" << QImageReader::supportedImageFormats()
+                   << "Qt plugin paths:" << a.libraryPaths();
+        return 1;
+    }
     a.setApplicationName(QStringLiteral("TuneScape"));
     a.setApplicationVersion(AppVersion::number());
     const auto appData = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
     NetworkErrorLog::instance().initialize(appData);
-    const auto arguments = a.arguments();
     if (arguments.contains(QStringLiteral("--metadata-debug"))) {
         music_data::MetadataDebugLog::instance().enableFromArguments(arguments, appData);
     }

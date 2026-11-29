@@ -36,6 +36,7 @@
 #include <QHeaderView>
 #include <QLineEdit>
 #include <QNetworkReply>
+#include <QLibraryInfo>
 #include <QSslKey>
 #include <QSslServer>
 #include <QSslSocket>
@@ -44,6 +45,7 @@
 #include "ui_mainwindow.h"
 #include "include/AppConfig.h"
 #include "include/AppVersion.h"
+#include "include/WebPProbe.h"
 #include "include/NetworkErrorLog.h"
 #include "include/Country.h"
 #include "include/jsonlistprocessor.h"
@@ -465,6 +467,11 @@ private slots:
     void testCatalogStationDetailsIgnorePreviousRequest();
     void testCatalogFailureLeavesPlaybackAndRecordingRunning();
     void testImagesShareDownloadsAndCacheAcrossViews();
+    void testWebPStationAndArtwork();
+    void testWebPFailures_data();
+    void testWebPFailures();
+    void testIconFormatCompatibility_data();
+    void testIconFormatCompatibility();
     void testImageFailures_data();
     void testImageFailures();
     void testImageTimeoutAndConcurrencyLimit();
@@ -2106,6 +2113,163 @@ void TuneScapeTests::testImagesShareDownloadsAndCacheAcrossViews()
     QTRY_VERIFY_WITH_TIMEOUT(!inDetails.isNull(), 1000);
     QCOMPARE(http.requestCount("/shared"), 1);
     QCOMPARE(http.client("/slow-0")->state(), QAbstractSocket::ConnectedState);
+}
+
+void TuneScapeTests::testWebPStationAndArtwork()
+{
+    const auto formats = QImageReader::supportedImageFormats();
+    qInfo().noquote() << "Qt runtime:" << QLibraryInfo::build();
+    qInfo() << "Image formats:" << formats << "plugin paths:" << QCoreApplication::libraryPaths();
+    if (!formats.contains("webp")) {
+        if (qEnvironmentVariableIntValue("TUNESCAPE_REQUIRE_WEBP") == 1)
+            QFAIL("Release verification requires the official Qt Image Formats WebP plugin.");
+        QSKIP("Qt Image Formats WebP plugin is absent in this developer kit.");
+    }
+    QElapsedTimer timing;
+    timing.start();
+    for (int i = 0; i < 300; ++i)
+        QVERIFY(webp_probe::canDecode());
+    qInfo() << "300 small WebP decode/probe calls in ms:" << timing.nsecsElapsed() / 1.e6;
+    const auto fixture = webp_probe::sample();
+    const auto original = QImage::fromData(fixture, "webp");
+
+    TestHttpServer http;
+    QVERIFY(http.listen());
+    IconLoader loader;
+    RadioStationsModel model;
+    QTableView table;
+    table.setModel(&model);
+    table.setIconSize(QSize(16, 16));
+    table.resize(360, 160);
+    auto station = playbackStation("WebP fixture", http.url("/stream"));
+    station.iconUrl = http.url("/webp").toString();
+    model.setStations({station});
+    const auto decoration = [&] { return qvariant_cast<QIcon>(model.index(0, 0).data(Qt::DecorationRole)); };
+    const auto fallback = decoration().cacheKey();
+    model.bindIcons(&table, &loader);
+    table.show();
+    QTRY_VERIFY(http.client("/webp"));
+
+    // The Now Playing panel uses the same IconLoader as the station list.
+    QMainWindow window;
+    Ui::MainWindow ui;
+    ui.setupUi(&window);
+    TrackView panel(&ui, nullptr, &loader);
+    music_data::Track track;
+    track.title = "Cover fixture";
+    track.coverUrl = station.iconUrl;
+    panel.setTrack(track);
+    QVERIFY(http.respond(http.client("/webp"), fixture, fixture.size(), "200 OK", "image/webp"));
+    http.client("/webp")->disconnectFromHost();
+    QTRY_VERIFY(decoration().cacheKey() != fallback);
+    QTRY_VERIFY(ui.description->toPlainText().contains("Cover loaded."));
+    const auto displayed = decoration().pixmap(16, 16).toImage().convertToFormat(QImage::Format_ARGB32);
+    QCOMPARE(displayed.pixelColor(8, 8), original.pixelColor(8, 8));
+    QPixmap cached;
+    loader.request(http.url("/webp"), {16, 16}, 1, this, [&](auto, const QPixmap &pixmap) { cached = pixmap; });
+    QTRY_VERIFY(!cached.isNull());
+    QCOMPARE(http.requestCount("/webp"), 1);
+}
+
+void TuneScapeTests::testWebPFailures_data()
+{
+    QTest::addColumn<QByteArray>("body");
+    QTest::addColumn<QByteArray>("mime");
+    QTest::newRow("truncated-webp") << webp_probe::sample().left(24) << QByteArray("image/webp");
+    QTest::newRow("html-mislabeled-webp") << QByteArray("<html><body>error</body></html>") << QByteArray("image/webp");
+    QByteArray oversized = webp_probe::sample();
+    oversized.resize(2 * 1024 * 1024 + 1, '\0');
+    QTest::newRow("over-download-limit") << oversized << QByteArray("image/webp");
+}
+
+void TuneScapeTests::testWebPFailures()
+{
+    QFETCH(QByteArray, body);
+    QFETCH(QByteArray, mime);
+    TestHttpServer http;
+    QVERIFY(http.listen());
+    IconLoader loader;
+    int completed = 0;
+    QSignalSpy diagnostic(&loader, &IconLoader::diagnostic);
+    auto request = [&] {
+        loader.request(http.url("/bad-webp"), {16, 16}, 1, this, [&](auto, const QPixmap &result) {
+            QVERIFY(result.isNull());
+            ++completed;
+        });
+    };
+    request();
+    QTRY_VERIFY(http.client("/bad-webp"));
+    QVERIFY(http.respond(http.client("/bad-webp"), body, body.size(), "200 OK", mime));
+    http.client("/bad-webp")->disconnectFromHost();
+    QTRY_COMPARE(completed, 1);
+    if (body.size() > 2 * 1024 * 1024) {
+        QTRY_VERIFY(!diagnostic.isEmpty());
+        QCOMPARE(diagnostic.last().at(0).toJsonObject()["stopReason"].toString(), QString("size-limit"));
+    }
+    request();
+    QTRY_COMPARE(completed, 2);
+    QCOMPARE(http.requestCount("/bad-webp"), 1);
+
+    RadioStationsModel model;
+    QTableView table;
+    table.setModel(&model);
+    auto station = playbackStation("Failed image", http.url("/stream"));
+    station.iconUrl = http.url("/bad-webp").toString();
+    model.setStations({station});
+    const auto decoration = [&] { return qvariant_cast<QIcon>(model.index(0, 0).data(Qt::DecorationRole)); };
+    const auto fallback = decoration();
+    QVERIFY(!fallback.isNull());
+    model.bindIcons(&table, &loader);
+    table.show();
+    QTest::qWait(80);
+    QCOMPARE(decoration().cacheKey(), fallback.cacheKey());
+    QCOMPARE(http.requestCount("/bad-webp"), 1);
+}
+
+void TuneScapeTests::testIconFormatCompatibility_data()
+{
+    QTest::addColumn<QByteArray>("format");
+    QTest::addColumn<QByteArray>("mime");
+    QTest::newRow("png") << QByteArray("png") << QByteArray("image/png");
+    QTest::newRow("jpeg") << QByteArray("jpeg") << QByteArray("image/jpeg");
+    QTest::newRow("gif") << QByteArray("gif") << QByteArray("image/gif");
+    QTest::newRow("ico") << QByteArray("ico") << QByteArray("image/vnd.microsoft.icon");
+    QTest::newRow("svg") << QByteArray("svg") << QByteArray("image/svg+xml");
+}
+
+void TuneScapeTests::testIconFormatCompatibility()
+{
+    QFETCH(QByteArray, format);
+    QFETCH(QByteArray, mime);
+    if (!QImageReader::supportedImageFormats().contains(format)) {
+        if (qEnvironmentVariableIntValue("TUNESCAPE_REQUIRE_WEBP") == 1)
+            QFAIL("A standard image-format plugin is missing from the Release kit.");
+        QSKIP("This developer kit does not provide the image-format plugin.");
+    }
+    QByteArray bytes;
+    if (format == "gif") {
+        // Minimal original solid-color 1x1 GIF fixture.
+        bytes = QByteArray::fromHex("474946383961010001008000000044aa0000002c00000000010001000002024401003b");
+    } else if (format == "svg") {
+        bytes = "<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16'>"
+                "<rect width='16' height='16' fill='blue'/></svg>";
+    } else {
+        QImage image(16, 16, QImage::Format_RGB32);
+        image.fill(Qt::blue);
+        QBuffer encoded(&bytes);
+        QVERIFY(encoded.open(QIODevice::WriteOnly));
+        QVERIFY(image.save(&encoded, format.constData()));
+    }
+    TestHttpServer http;
+    QVERIFY(http.listen());
+    IconLoader loader;
+    QPixmap result;
+    loader.request(http.url("/format"), {16, 16}, 1, this, [&](auto, const QPixmap &pixmap) { result = pixmap; });
+    QTRY_VERIFY(http.client("/format"));
+    QVERIFY(http.respond(http.client("/format"), bytes, bytes.size(), "200 OK", mime));
+    http.client("/format")->disconnectFromHost();
+    QTRY_VERIFY(!result.isNull());
+    QCOMPARE(http.requestCount("/format"), 1);
 }
 
 void TuneScapeTests::testImageFailures_data()

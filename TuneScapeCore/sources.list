@@ -68,6 +68,7 @@ include/streamrecorder.h
 include/theme.h
 include/trayicon.h
 include/WindowPresentation.h
+include/WebPProbe.h
 include/view/TrackView.h
 include/view/AlbumSelectionDialog.h
 src/view/AlbumSelectionDialog.cpp

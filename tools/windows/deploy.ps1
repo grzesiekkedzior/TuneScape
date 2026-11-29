@@ -15,21 +15,84 @@ if((Test-Path -LiteralPath $OutputDirectory) -and (Get-ChildItem -LiteralPath $O
     throw 'Deployment requires an empty directory; existing files are preserved'
 }
 if ((& "$QtRoot/bin/qmake.exe" -query QT_VERSION) -ne '6.12.0') { throw 'Expected Qt 6.12.0' }
-if ((& "$CompilerBin/g++.exe" -dumpfullversion) -ne '15.1.0') { throw 'Expected GCC 15.1.0' }
+if ((& "$QtRoot/bin/qmake.exe" -query QMAKE_XSPEC) -ne 'win32-g++') { throw 'Expected a MinGW Qt SDK' }
+$webpRelative = 'imageformats/qwebp.dll'
+$webpSource = Join-Path "$QtRoot/plugins" $webpRelative
+$compilerRuntime = @('libstdc++-6.dll','libgcc_s_seh-1.dll','libwinpthread-1.dll')
+$prerequisites = @()
+if ((& "$CompilerBin/g++.exe" -dumpfullversion) -ne '15.1.0' -or
+    (& "$CompilerBin/g++.exe" -dumpmachine) -ne 'x86_64-w64-mingw32') {
+    $prerequisites += 'Expected official MinGW GCC 15.1.0 x64.'
+}
+if (!(Test-Path -LiteralPath $webpSource -PathType Leaf)) {
+    $prerequisites += "Missing $webpSource. Install Qt 6.12.0 > Qt Image Formats for MinGW 64-bit in Qt Maintenance Tool."
+}
+if ($prerequisites.Count) { throw ($prerequisites -join ' ') }
+foreach ($runtime in $compilerRuntime) {
+    if (!(Test-Path -LiteralPath (Join-Path $CompilerBin $runtime) -PathType Leaf)) {
+        throw "Missing runtime in selected compiler: $runtime"
+    }
+}
+if ((Get-Item -LiteralPath $webpSource).VersionInfo.FileVersion -ne '6.12.0.0') {
+    throw "Wrong Qt version of source WebP plugin: $webpSource"
+}
+
+function Get-PeImports([string]$FilePath) {
+    $pe = & "$CompilerBin/objdump.exe" -f -p $FilePath
+    if ($LASTEXITCODE -ne 0 -or !($pe -match 'file format pei-x86-64')) {
+        throw "Expected an x64 PE binary: $FilePath"
+    }
+    @($pe | ForEach-Object { if ($_ -match 'DLL Name:\s*(\S+\.dll)') { $Matches[1] } } | Sort-Object -Unique)
+}
+
+$webpImports = @(Get-PeImports $webpSource)
+$appImports = @(Get-PeImports $Executable)
+if ('Qt6Core.dll' -notin $webpImports -or 'Qt6Gui.dll' -notin $webpImports -or
+    'Qt6Core.dll' -notin $appImports -or ($webpImports + $appImports) -match '^Qt6.+d\.dll$') {
+    throw 'The Windows staging script requires Release Qt in both the app and WebP plugin.'
+}
+$entryEnvironment = @{}
+foreach ($name in @('PATH','QT_PLUGIN_PATH','QT_QPA_PLATFORM_PLUGIN_PATH','QT_QPA_PLATFORM','QT_FORCE_STDERR_LOGGING')) {
+    $entryEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+}
+try {
 New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
 $env:PATH="$QtRoot/bin;$CompilerBin;$env:SystemRoot/System32;$env:SystemRoot"
 Copy-Item -LiteralPath $Executable -Destination $OutputDirectory
 $target=Join-Path $OutputDirectory ([IO.Path]::GetFileName($Executable))
-& "$QtRoot/bin/windeployqt.exe" --release --compiler-runtime --no-translations --no-patchqt --dir $OutputDirectory $target
+& "$QtRoot/bin/windeployqt.exe" --release --no-compiler-runtime --no-translations --no-patchqt --include-plugins qwebp --dir $OutputDirectory $target
 if($LASTEXITCODE){throw 'windeployqt failed'}
+foreach ($runtime in $compilerRuntime) {
+    # The SDK's bin directory may contain a runtime from an older compiler.
+    Copy-Item -LiteralPath (Join-Path $CompilerBin $runtime) -Destination $OutputDirectory -Force
+}
 "[Paths]`nPrefix=.`nPlugins=." | Set-Content -LiteralPath (Join-Path $OutputDirectory 'qt.conf') -Encoding ascii
 # Explicit fallback for FFmpeg runtime dependencies, always from the selected SDK.
 Get-ChildItem -LiteralPath "$QtRoot/bin" -File | Where-Object Name -match '^(avcodec|avformat|avutil|swresample|swscale)-\d+\.dll$' | ForEach-Object {
     $path=Join-Path $OutputDirectory $_.Name
     if(!(Test-Path -LiteralPath $path)){Copy-Item -LiteralPath $_.FullName -Destination $path}
 }
+$webpDestination = Join-Path $OutputDirectory $webpRelative
+if (!(Test-Path -LiteralPath $webpDestination -PathType Leaf)) {
+    New-Item -ItemType Directory -Path (Split-Path $webpDestination) -Force | Out-Null
+    Copy-Item -LiteralPath $webpSource -Destination $webpDestination
+}
+if ((Get-FileHash -LiteralPath $webpDestination).Hash -ne (Get-FileHash -LiteralPath $webpSource).Hash) {
+    throw 'Staged WebP plugin does not match the selected Release Qt SDK.'
+}
+foreach ($dependency in $webpImports) {
+    if ($dependency -match '^(api-ms-win-|ext-ms-win-)' -or
+        (Test-Path -LiteralPath "$env:SystemRoot/System32/$dependency" -PathType Leaf) -or
+        (Test-Path -LiteralPath (Join-Path $OutputDirectory $dependency) -PathType Leaf)) { continue }
+    $candidate = Join-Path "$QtRoot/bin" $dependency
+    if (!(Test-Path -LiteralPath $candidate -PathType Leaf)) { throw "Missing WebP dependency: $dependency" }
+    Copy-Item -LiteralPath $candidate -Destination $OutputDirectory
+}
+Write-Host "WebP imports: $($webpImports -join ', ')"
+$notices = New-Item -ItemType Directory -Path (Join-Path $OutputDirectory 'licenses') -Force
+Copy-Item -LiteralPath "$PSScriptRoot/notices/WebP.txt","$PSScriptRoot/notices/libwebp-BSD-3-Clause.txt" -Destination $notices.FullName
 foreach($required in @('Qt6Core.dll','Qt6Gui.dll','Qt6Widgets.dll','Qt6Network.dll','Qt6Multimedia.dll','Qt6Svg.dll',
-                       'platforms/qwindows.dll','multimedia/ffmpegmediaplugin.dll',
+                       'platforms/qwindows.dll','multimedia/ffmpegmediaplugin.dll',$webpRelative,
                        'avcodec-63.dll','avformat-63.dll','avutil-61.dll','swresample-7.dll',
                        'libstdc++-6.dll','libgcc_s_seh-1.dll','libwinpthread-1.dll')) {
     if(!(Test-Path -LiteralPath (Join-Path $OutputDirectory $required))){throw "Missing deployment file: $required"}
@@ -46,4 +109,18 @@ $manifest=foreach($file in Get-ChildItem -LiteralPath $OutputDirectory -Recurse 
     }
     [pscustomobject]@{File=$relative;Bytes=$file.Length;Version=$file.VersionInfo.FileVersion;Sha256=(Get-FileHash -LiteralPath $file.FullName).Hash}
 }
+$env:PATH="$env:SystemRoot/System32;$env:SystemRoot"
+Remove-Item Env:QT_PLUGIN_PATH,Env:QT_QPA_PLATFORM_PLUGIN_PATH -ErrorAction SilentlyContinue
+$env:QT_QPA_PLATFORM='windows'
+$env:QT_FORCE_STDERR_LOGGING='1'
+$probe = Start-Process -FilePath $target -ArgumentList '--verify-webp' -WorkingDirectory $OutputDirectory -WindowStyle Hidden -PassThru
+try {
+    if (!$probe.WaitForExit(20000)) { $probe.Kill(); throw 'Staged WebP verification did not exit.' }
+    if ($probe.ExitCode -ne 0) { throw "Staged WebP decoding failed (exit $($probe.ExitCode))." }
+} finally { $probe.Dispose() }
 $manifest | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $OutputDirectory 'deployment-manifest.json') -Encoding utf8
+} finally {
+    foreach ($name in $entryEnvironment.Keys) {
+        [Environment]::SetEnvironmentVariable($name, $entryEnvironment[$name], 'Process')
+    }
+}

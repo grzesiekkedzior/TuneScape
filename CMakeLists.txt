@@ -56,11 +56,31 @@ if(BUILD_TESTING)
         TIMEOUT 400)
 endif()
 
+set(tunescape_deploy_plugins)
+if(WIN32 AND Qt6_VERSION VERSION_GREATER_EQUAL 6.10)
+    set(tunescape_deploy_plugins INCLUDE_PLUGINS qwebp)
+    # Keep development builds usable without the optional add-on, but do not
+    # silently prepare a Windows install tree without its matching codec.
+    get_filename_component(tunescape_qt_root "${Qt6_DIR}/../../.." ABSOLUTE)
+    install(CODE "
+        if(NOT EXISTS \"${tunescape_qt_root}/plugins/imageformats/$<IF:$<CONFIG:Debug>,qwebpd.dll,qwebp.dll>\")
+            message(FATAL_ERROR \"Install Qt Image Formats for the selected Windows Qt kit before installing TuneScape.\")
+        endif()
+    ")
+    if(MINGW)
+        list(APPEND tunescape_deploy_plugins NO_COMPILER_RUNTIME)
+        get_filename_component(tunescape_compiler_bin "${CMAKE_CXX_COMPILER}" DIRECTORY)
+        foreach(tunescape_runtime libstdc++-6.dll libgcc_s_seh-1.dll libwinpthread-1.dll)
+            install(FILES "${tunescape_compiler_bin}/${tunescape_runtime}" DESTINATION "${CMAKE_INSTALL_BINDIR}")
+        endforeach()
+    endif()
+endif()
 install(TARGETS TuneScapeCore RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
 if(Qt6_VERSION VERSION_GREATER_EQUAL 6.5)
     qt_generate_deploy_app_script(
         TARGET TuneScapeCore
         OUTPUT_SCRIPT deploy_script
+        ${tunescape_deploy_plugins}
         NO_UNSUPPORTED_PLATFORM_ERROR)
     install(SCRIPT "${deploy_script}")
 endif()

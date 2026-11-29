@@ -16,6 +16,8 @@ jobs:
   windows:
     runs-on: windows-2022
     timeout-minutes: 25
+    env:
+      TUNESCAPE_REQUIRE_WEBP: "1"
     steps:
       - uses: actions/checkout@v5
 
@@ -43,7 +45,7 @@ jobs:
           py7zrversion: "==1.1.3"
           version: "6.12.0"
           arch: win64_mingw
-          modules: qtmultimedia
+          modules: qtmultimedia qtimageformats
           tools: tools_mingw1510,qt.tools.win64_mingw1510
 
       - name: Select and verify compiler
@@ -56,19 +58,23 @@ jobs:
           if ((& "$compiler/g++.exe" -dumpfullversion) -ne '15.1.0') { throw 'Expected GCC 15.1.0' }
           if ((& "$compiler/g++.exe" -dumpmachine) -ne 'x86_64-w64-mingw32') { throw 'Expected MinGW x64' }
           if ((& "$env:QT_ROOT_DIR/bin/qmake.exe" -query QT_VERSION) -ne '6.12.0') { throw 'Expected Qt 6.12.0' }
+          if (!(Test-Path -LiteralPath "$env:QT_ROOT_DIR/plugins/imageformats/qwebp.dll" -PathType Leaf)) {
+            throw 'The official Qt Image Formats Release plugin is required.'
+          }
 
       - name: Build with qmake
         shell: pwsh
         run: |
           & "$env:QT_ROOT_DIR/bin/qmake.exe" -v
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          g++ -dumpfullversion
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-Command g++.exe -CommandType Application | Select-Object -First 1).Source -ne (Join-Path $env:COMPILER_BIN 'g++.exe')) {
+            throw 'qmake would use a compiler other than the selected MinGW.'
+          }
           New-Item -ItemType Directory -Path build | Out-Null
           Set-Location build
           & "$env:QT_ROOT_DIR/bin/qmake.exe" ../TuneScape.pro 'CONFIG+=release'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          mingw32-make -j4
+          & "$env:COMPILER_BIN/mingw32-make.exe" -j4
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Run QtTest
@@ -76,7 +82,7 @@ jobs:
         run: |
           $env:TUNESCAPE_TEST_MEDIA = '0'
           $p = Start-Process -FilePath .\build\TuneScapeTests\release\TuneScapeTests.exe -ArgumentList '-o','qttest.txt,txt' -WindowStyle Hidden -PassThru
-          if (!$p.WaitForExit(120000)) { $p.Kill(); throw 'QtTest timeout' }
+          if (!$p.WaitForExit(600000)) { $p.Kill(); throw 'QtTest timeout' }
           Get-Content qttest.txt
           if ($p.ExitCode -ne 0) { exit $p.ExitCode }
 

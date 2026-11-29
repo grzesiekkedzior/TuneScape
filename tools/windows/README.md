@@ -2,11 +2,13 @@
 
 qmake remains primary. Keep Qt 6.7.0 with GCC 11.2 in a separate kit/build directory for historical reproduction. Do not replace individual FFmpeg DLLs or mix compiler runtimes.
 
-Install Qt 6.12.0 MinGW x64, Qt Multimedia and MinGW 15.1. Qt SVG, Widgets, Network, Concurrent and Test are supplied by the desktop base package. Verify that Qt SVG is actually present. Check qmake and g++ versions; a Qt directory named mingw_64 contains Qt libraries and does not itself establish the presence of the compiler.
+Install Qt 6.12.0 MinGW x64, Qt Multimedia, **Qt Image Formats** (`qt.qt6.6120.addons.qtimageformats.win64_mingw`) and MinGW 15.1. Qt SVG, Widgets, Network, Concurrent and Test are supplied by the desktop base package. Verify that Qt SVG is actually present. Check qmake and g++ versions; a Qt directory named mingw_64 contains Qt libraries and does not itself establish the presence of the compiler. A label such as “Desktop Qt 6.12.0 MinGW 64-bit” also does not establish which compiler Qt Creator uses.
+
+Qt loads `plugins/imageformats/qwebp.dll` (Release) or `qwebpd.dll` (Debug) from the matching SDK. Do not copy the plugin from Qt Creator, Qt Design Studio or another Qt build. Developer builds can still run without the add-on and show the existing fallback artwork. Windows CI and release staging require a working WebP decoder. Avoid setting a machine-wide `QT_PLUGIN_PATH`.
 
 For an existing verified official MinGW archive, verify the SHA-256 recorded in `TuneScapeTests/audio_diagnostics/stage5e-comparison.json`, extract into a new permanent tools directory, and check gcc, g++, mingw32-make and gdb. Never extract over another compiler. Qt Creator: register that gcc/g++, its GDB, and the Qt 6.12 qmake in a dedicated Desktop kit. Select that kit in the project; do not infer its compiler from its display name. No global PATH changes are needed.
 
-Run PowerShell 7 from the repository root. Set the following paths to your installation; build and staging paths should be new empty directories outside the source tree, without `#` in their names.
+Run PowerShell 7 from the repository root. Use a fresh build destination (an ignored `build/` directory or an external directory), without `#` in its name. `build.ps1` checks the exact Qt and both GCC drivers, pins qmake's MinGW spec, pins the CMake C++ compiler and Ninja, and restores the process PATH after the builds. The CMake project enables C++ only.
 
 ```powershell
 $repo = (Get-Location).Path
@@ -16,29 +18,18 @@ $build = Join-Path $env:TEMP ('TuneScape-' + [guid]::NewGuid().ToString('N'))
 $cmake = (Get-Command cmake.exe).Source
 $ctest = Join-Path (Split-Path $cmake) 'ctest.exe'
 $ninja = 'C:/Qt/Tools/Ninja/ninja.exe'
-$env:PATH = "$qt/bin;$cc;$env:SystemRoot/System32;$env:SystemRoot"
-$env:QT_PLUGIN_PATH = "$qt/plugins"
+$env:PATH = "$cc;$qt/bin;$env:SystemRoot/System32;$env:SystemRoot"
 $env:QT_QPA_PLATFORM = 'offscreen'
-& "$qt/bin/qmake.exe" -query QT_VERSION # 6.12.0
-& "$cc/g++.exe" -dumpfullversion       # 15.1.0
-New-Item -ItemType Directory -Path "$build/qmake" | Out-Null
-Set-Location "$build/qmake"
-& "$qt/bin/qmake.exe" "$repo/TuneScape.pro" CONFIG+=release
-if ($LASTEXITCODE) { throw 'qmake failed' }
-& "$cc/mingw32-make.exe" -j4
-if ($LASTEXITCODE) { throw 'Build failed' }
-$p = Start-Process "$build/qmake/TuneScapeTests/release/TuneScapeTests.exe" -WindowStyle Hidden -PassThru -ArgumentList '-o',"$build/tests.txt,txt"
+$env:TUNESCAPE_REQUIRE_WEBP = '1'
+& "$repo/tools/windows/build.ps1" -QtRoot $qt -CompilerBin $cc -BuildDirectory $build -CMake $cmake -Ninja $ninja
+$p = Start-Process "$build/qmake/TuneScapeTests/release/TuneScapeTests.exe" -WorkingDirectory $build -WindowStyle Hidden -PassThru -ArgumentList '-o','tests.txt,txt'
 $p.WaitForExit()
 if ($p.ExitCode) { throw 'QtTest failed' }
-& $cmake -S $repo -B "$build/cmake" -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_PREFIX_PATH=$qt" "-DCMAKE_CXX_COMPILER=$cc/g++.exe" "-DCMAKE_MAKE_PROGRAM=$ninja"
-if ($LASTEXITCODE) { throw 'Configure failed' }
-& $cmake --build "$build/cmake" --parallel 4
-if ($LASTEXITCODE) { throw 'Build failed' }
 & $ctest --test-dir "$build/cmake" --output-on-failure --no-tests=error
 if ($LASTEXITCODE) { throw 'CTest failed' }
 ```
 
-Ninja and CMake must be installed; supply CMAKE_MAKE_PROGRAM if Ninja is outside PATH. Default tests use local HTTP and temporary data. Existing backend-dependent tests remain opt-in through `TUNESCAPE_TEST_MEDIA=1`; enable them on a machine with functioning audio. CI runs the default suite without an audio-device requirement. Public streams require separate explicit URLs and are not part of CI.
+Ninja and CMake must be installed. An explicitly selected `-DiagnosticGcc13` build with GCC 13.1 is available for local diagnostics when GCC 15.1 is unavailable; it does not qualify for Windows distribution. If diagnosing a kit without Qt Image Formats, leave `TUNESCAPE_REQUIRE_WEBP` unset. Default tests use local HTTP and temporary data. Existing backend-dependent tests remain opt-in through `TUNESCAPE_TEST_MEDIA=1`; enable them on a machine with functioning audio. CI runs the default suite without an audio-device requirement. Public streams require separate explicit URLs and are not part of CI.
 
 Deployment:
 
@@ -47,7 +38,9 @@ Deployment:
 & "$repo/tools/windows/smoke.ps1" -Distribution "$build/dist" -ResultsDirectory "$build/smoke"
 ```
 
-The deploy script runs the selected windeployqt, uses qt.conf instead of patching Qt DLLs, validates DLL provenance by SHA-256, and writes deployment-manifest.json. FFmpeg runtime dependencies come only from the selected SDK. Embedded resources are compiled through the shared source manifest. Do not distribute tests, toolchains or debug tools. This creates a staging directory, not an installer or published release.
+The deploy script requires the version-matched Release `imageformats/qwebp.dll`, asks the selected windeployqt to include it, and checks its architecture, imports and SHA-256 provenance. If needed, the script copies the plugin from the same SDK. MinGW runtime DLLs come explicitly from the verified compiler, not from a potentially older set in the Qt SDK's bin directory. The staged app runs `--verify-webp` to decode an offline fixture with developer PATH and Qt plugin paths removed. The manifest is written only after the probe passes. The script uses qt.conf instead of patching Qt DLLs; FFmpeg libraries come only from the selected SDK.
+
+CMake's Windows install path requests qwebp (Qt 6.10+) and refuses to install when the selected SDK lacks the appropriate Debug or Release plugin. Use the PowerShell staging path for the runtime provenance check and codec notices. See [WebP staging notices](notices/WebP.txt); complete Qt and third-party redistribution materials still need review before release. Do not distribute tests, toolchains or debug tools. Neither staging path creates an installer or published release.
 
 The smoke script opens our main window, checks its title and loaded qwindows/Qt DLL paths with developer PATH entries removed, then requests normal close. It uses an isolated working directory. It is intended for a desktop session, not the default headless CI suite. Passing on a developer machine does not qualify a clean Windows/VM deployment. Also validate actual playback, recording, TLS and long sessions before release.
 
