@@ -4,6 +4,8 @@ src/FavoriteManager.cpp
 src/IconLoader.cpp
 src/M3UHandler.cpp
 src/NetworkErrorLog.cpp
+src/UpdateChecker.cpp
+src/view/UpdatePresenter.cpp
 src/Menu.cpp
 src/StationDetailsDialog.cpp
 src/controller/PlaybackController.cpp
@@ -39,6 +41,8 @@ include/IconLoader.h
 include/M3UHandler.h
 include/Menu.h
 include/NetworkErrorLog.h
+include/UpdateChecker.h
+include/view/UpdatePresenter.h
 include/RotatingLog.h
 include/RadioBrowserApi.h
 include/RetryAfter.h
@@ -77,4 +81,5 @@ include/music_data/services/AlbumChoiceStore.h
 src/music_data/services/AlbumChoiceStore.cpp
 mainwindow.ui
 mini_player.ui
+update_dialog.ui
 res.qrc

@@ -19,6 +19,7 @@
 enum Stations { TOP, POPULAR, NEW, FAVORITE, SEARCH };
 
 class QLabel;
+class QButtonGroup;
 class QWidget;
 class QTableView;
 class QMainWindow;
@@ -85,6 +86,10 @@ private:
     void updateRecordButton(StreamRecorder::State state);
     void stopStreamServices();
     void searchStations();
+    void setupQuickTags();
+    void setQuickTag(int tag);
+    void selectQuickTag(int tag);
+    void runStationSearch(const QUrl &endpoint, const QString &message, int limit = 0);
     void requestPlaylist(Stations station, bool showProgress);
     void cancelSearch();
     void loadPlayingStationDetails(const RadioStation &station);
@@ -102,6 +107,9 @@ private:
     std::array<RadioBrowserApi::RequestId, 3> m_playlistRequests{};
     std::array<bool, 3> m_playlistLoaded{};
     RadioBrowserApi::RequestId m_searchRequest = 0;
+    QButtonGroup *m_quickTags = nullptr;
+    int m_quickTag = 0; // 0 = All, -1 = name search
+    bool m_quickTagResolved = false;
     RadioBrowserApi::RequestId m_detailsRequest = 0;
     RadioBrowserApi::RequestId m_progressRequest = 0;
     QPointer<QWidget> m_catalogProgress;

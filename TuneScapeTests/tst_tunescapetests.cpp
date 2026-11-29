@@ -1,4 +1,5 @@
 #include <QBuffer>
+#include <QButtonGroup>
 #include <QAudioOutput>
 #include <QDir>
 #include <QFile>
@@ -37,6 +38,7 @@
 #include <QHeaderView>
 #include <QLineEdit>
 #include <QNetworkReply>
+#include <QNetworkAccessManager>
 #include <QLibraryInfo>
 #include <QSslKey>
 #include <QSslServer>
@@ -59,6 +61,8 @@
 #include "include/music_data/services/AlbumChoiceStore.h"
 #include "include/RadioBrowserApi.h"
 #include "include/StationDetailsDialog.h"
+#include "include/UpdateChecker.h"
+#include "include/view/UpdatePresenter.h"
 #include "include/miniplayer.h"
 #include "include/radioexplorer.h"
 #include "include/radiolist.h"
@@ -472,6 +476,24 @@ private slots:
     void testCatalogSearchReplacementAndCancellation();
     void testCatalogStationDetailsIgnorePreviousRequest();
     void testCatalogFailureLeavesPlaybackAndRecordingRunning();
+    void testQuickTagMappingAndNavigation();
+    void testQuickTagRapidSwitchAndPlayback();
+    void testQuickTagFailures_data();
+    void testQuickTagFailures();
+    void testQuickTagLayout_data();
+    void testQuickTagLayout();
+    void testUpdateVersions_data();
+    void testUpdateVersions();
+    void testUpdateHttp_data();
+    void testUpdateHttp();
+    void testUpdateRateLimit_data();
+    void testUpdateRateLimit();
+    void testUpdateScheduling();
+    void testUpdateCancellation();
+    void testUpdatePreferences();
+    void testUpdatePresentation();
+    void testUpdateLayout_data();
+    void testUpdateLayout();
     void testImagesShareDownloadsAndCacheAcrossViews();
     void testWebPStationAndArtwork();
     void testWebPFailures_data();
@@ -4067,6 +4089,835 @@ void saveAppearance(QWidget &window, const QString &name)
         window.grab().save(QDir(directory).filePath(name + ".png"));
     }
 }
+}
+
+void TuneScapeTests::testQuickTagMappingAndNavigation()
+{
+    AppearanceGuard appearance;
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    TestHttpServer http;
+    QVERIFY(http.listen());
+    RadioBrowserApi api({http.url("/")}, 1600);
+    ControlledAudio audio;
+    PlaybackController playback(audio);
+    Theme theme(*qApp);
+    MainWindow window(theme, nullptr, &api, &playback);
+    auto *list = window.findChild<RadioList *>();
+    auto *ui = window.getUi();
+    auto *group = window.findChild<QButtonGroup *>("quickTagGroup");
+    QVERIFY(list && group);
+    window.show();
+    QStringList requests;
+    int top = 0;
+    http.onRequest = [&](QTcpSocket *socket, const QByteArray &target) {
+        const QUrl url = QUrl::fromEncoded(target);
+        const QUrlQuery query(url);
+        const auto tag = query.queryItemValue("tag");
+        QByteArray data = "[]";
+        if (url.path() == "/json/stations/topvote/20") {
+            ++top;
+            data = R"([{"name":"Unfiltered"}])";
+        } else if (url.path() == "/json/stations/search") {
+            requests.append(tag.isEmpty() ? query.queryItemValue("name") : tag);
+            if (!tag.isEmpty()) {
+                QVERIFY(!query.hasQueryItem("name"));
+                QCOMPARE(query.queryItemValue("tagExact"), QString("true"));
+                QCOMPARE(query.queryItemValue("limit"), QString("20"));
+                QCOMPARE(query.queryItemValue("hidebroken"), QString("true"));
+                QCOMPARE(query.queryItemValue("order"), QString("votes"));
+                QCOMPARE(query.queryItemValue("reverse"), QString("true"));
+                QJsonArray oversized;
+                for (int index = 0; index < 23; ++index) oversized.append(QJsonObject{{"name",tag}});
+                data = QJsonDocument(oversized).toJson(QJsonDocument::Compact);
+            } else data = R"([{"name":"By name"}])";
+        }
+        QVERIFY(http.respond(socket, data, data.size(), "200 OK", "application/json"));
+        socket->disconnectFromHost();
+    };
+    const QStringList labels{"All","Rock","Pop","Jazz","Blues","Classical","Electronic","Chillout",
+                             "Ambient","80s","90s","Metal","Country","News"};
+    const auto favoritesBytes = fileContents("radiobrowser.txt");
+    QCOMPARE(group->buttons().size(),labels.size());
+    QCOMPARE(group->checkedId(),0);
+    QTRY_COMPARE(list->stations(TOP).size(),1);
+    QVERIFY(requests.isEmpty());
+    for (int id = 1; id < labels.size(); ++id) {
+        QCOMPARE(group->button(id)->text(),labels[id]);
+        group->button(id)->click();
+        QCOMPARE(group->checkedId(),id);
+        for (auto *chip : group->buttons()) QCOMPARE(chip->isChecked(),chip == group->button(id));
+        QTRY_COMPARE(list->stationModel().size(),20);
+        QCOMPARE(list->stationModel().station(0).station,labels[id].toLower());
+        QCOMPARE(requests.size(),id);
+        QCOMPARE(requests.last(),labels[id].toLower());
+    }
+    group->checkedButton()->click();
+    QTest::qWait(80);
+    QCOMPARE(requests.size(),labels.size()-1);
+    group->button(0)->click();
+    QCOMPARE(list->stationModel().size(),1);
+    QCOMPARE(list->stationModel().station(0).station,QString("Unfiltered"));
+    QCOMPARE(top,1);
+    group->button(1)->click();
+    QTRY_COMPARE(requests.last(),QString("rock"));
+    ui->serachInput->setText("manual station");
+    emit ui->serachInput->returnPressed();
+    QCOMPARE(group->checkedId(),-1);
+    QTRY_COMPARE(requests.last(),QString("manual station"));
+    QTRY_COMPARE(list->stationModel().size(),1);
+    QCOMPARE(list->stationModel().station(0).station,QString("By name"));
+    group->button(3)->click();
+    QTRY_COMPARE(requests.last(),QString("jazz"));
+    ui->countriesButton->click();
+    QCOMPARE(group->checkedId(),0);
+    QVERIFY(!ui->quickTags->isVisible());
+    ui->tabRadioListWidget->setCurrentWidget(ui->listTab);
+    QCOMPARE(list->stationModel().station(0).station,QString("Unfiltered"));
+    for (const auto pane : {POPULAR, NEW, FAVORITE}) {
+        group->button(1)->click();
+        list->selectPlaylist(pane);
+        QCOMPARE(group->checkedId(),0);
+        QCOMPARE(ui->quickTags->isVisible(),pane != FAVORITE);
+    }
+    // The catalog never invokes the persistence path for a genre change.
+    auto *favorites = window.findChild<FavoriteManager *>();
+    QVERIFY(favorites);
+    QVector<RadioStation> saved;
+    QVERIFY(favorites->load(saved).isEmpty());
+    QCOMPARE(list->stations(FAVORITE).size(),saved.size());
+    QCOMPARE(fileContents("radiobrowser.txt"),favoritesBytes);
+}
+
+void TuneScapeTests::testQuickTagRapidSwitchAndPlayback()
+{
+    AppearanceGuard appearance;
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    TestHttpServer http;
+    QVERIFY(http.listen());
+    RadioBrowserApi api({http.url("/")}, 3000);
+    ControlledAudio audio;
+    PlaybackController playback(audio);
+    Theme theme(*qApp);
+    auto window = std::make_unique<MainWindow>(theme, nullptr, &api, &playback);
+    auto *list = window->findChild<RadioList *>();
+    auto *ui = window->getUi();
+    auto *group = window->findChild<QButtonGroup *>("quickTagGroup");
+    auto *progress = window->findChild<QWidget *>("catalogProgress");
+    QVERIFY(list && group && progress);
+    auto station = playbackStation("Retained station", http.url("/live"));
+    const auto stationResult = jsonBytes({{"name",station.station},{"url",station.streamUrl}});
+    QMap<QString,QByteArray> targets;
+    int tagRequests = 0;
+    http.onRequest = [&](QTcpSocket *socket, const QByteArray &target) {
+        const auto url = QUrl::fromEncoded(target);
+        const auto tag = QUrlQuery(url).queryItemValue("tag");
+        if (!tag.isEmpty()) {
+            ++tagRequests;
+            targets[tag] = target;
+        } else if (url.path().startsWith("/json/")) {
+            http.respondJson(target, "[]");
+        } else if (url.path() == "/cover.png") {
+            http.respondImage(target,imageFixture({80,80},Qt::blue));
+        }
+    };
+    window->show();
+    QTRY_VERIFY(!progress->isVisible());
+    playback.play(station);
+    audio.confirmPlaying();
+    auto *resolver = window->findChild<music_data::ResolverService *>();
+    auto *trackView = window->findChild<TrackView *>();
+    QVERIFY(resolver && trackView);
+    // Exercise session preservation without contacting MusicBrainz from this local fixture.
+    disconnect(list,&RadioList::trackTitleReceived,resolver,&music_data::ResolverService::resolveTrack);
+    QSignalSpy titles(list,&RadioList::trackTitleReceived);
+    QTRY_VERIFY(http.client("/live"));
+    QVERIFY(respondIcy(http.client("/live"),"StreamTitle='Active fixture track';"));
+    QTRY_COMPARE(titles.size(),1);
+    music_data::Track track;
+    track.title = "Active fixture track";
+    track.coverUrl = http.url("/cover.png").toString();
+    trackView->setTrack(track);
+    QTRY_COMPARE(ui->cover->pixmap().toImage().pixelColor(0,0),QColor(Qt::blue));
+    auto &recorder = list->getStreamRecorder();
+    recorder.startRecording(http.url("/record"),station.station,"mp3",dir.path());
+    QTRY_VERIFY(http.client("/record"));
+    QVERIFY(http.respond(http.client("/record"),"first"));
+    QTRY_COMPARE(recorder.bytesWritten(),5);
+    const auto generation = playback.generation();
+    const auto attempts = audio.attempts.size();
+    const auto volume = ui->horizontalVolumeSlider->value();
+    const auto chips = group->buttons();
+    QByteArray retired;
+    for (const auto &tag : {"rock","jazz","pop","classical"}) {
+        const auto text = QString(tag);
+        const auto found = std::find_if(chips.cbegin(), chips.cend(),
+                                        [&text](auto *chip) { return chip->text().toLower() == text; });
+        QVERIFY(found != chips.cend());
+        (*found)->click();
+        QTRY_VERIFY(targets.contains(tag));
+        QVERIFY(progress->isVisible());
+        if (!retired.isEmpty())
+            QTRY_COMPARE(http.client(retired)->state(),QAbstractSocket::UnconnectedState);
+        retired = targets[tag];
+    }
+    QCOMPARE(tagRequests,4);
+    QVERIFY(http.respondJson(retired,"[" + stationResult + "]"));
+    QTRY_COMPARE(list->stationModel().size(),1);
+    QVERIFY(!progress->isVisible());
+    const auto *delegate = qobject_cast<CustomColorDelegate *>(ui->tableView->itemDelegate());
+    QVERIFY(delegate);
+    QCOMPARE(delegate->playingRow(),0);
+    QVERIFY(playback.generation() == generation);
+    QCOMPARE(audio.attempts.size(),attempts);
+    QCOMPARE(ui->horizontalVolumeSlider->value(),volume);
+    QCOMPARE(recorder.state(),StreamRecorder::State::Recording);
+    QCOMPARE(titles.size(),1);
+    QCOMPARE(ui->title->text(),track.title);
+    QCOMPARE(ui->cover->pixmap().toImage().pixelColor(0,0),QColor(Qt::blue));
+    QCOMPARE(http.requestCount("/cover.png"),1);
+    group->button(0)->click();
+    QCOMPARE(group->checkedId(),0);
+    QCOMPARE(tagRequests,4);
+    QVERIFY(!progress->isVisible());
+    QCOMPARE(http.client("/record")->write("more",4),4);
+    QTRY_COMPARE(recorder.bytesWritten(),9);
+    group->button(3)->click();
+    QTRY_COMPARE(tagRequests,5);
+    const auto pending = targets["jazz"];
+    window.reset();
+    QTRY_COMPARE(http.client(pending)->state(),QAbstractSocket::UnconnectedState);
+    QTRY_COMPARE(http.client("/record")->state(),QAbstractSocket::UnconnectedState);
+}
+
+void TuneScapeTests::testQuickTagFailures_data()
+{
+    QTest::addColumn<QString>("scenario");
+    for (const auto *name : {"empty","404","429","503","bad-json","disconnect","timeout","cancel"})
+        QTest::newRow(name) << QString(name);
+}
+
+void TuneScapeTests::testQuickTagFailures()
+{
+    QFETCH(QString,scenario);
+    AppearanceGuard appearance;
+    TestHttpServer http;
+    QVERIFY(http.listen());
+    RadioBrowserApi api({http.url("/")}, 650);
+    ControlledAudio audio;
+    PlaybackController playback(audio);
+    Theme theme(*qApp);
+    MainWindow window(theme, nullptr, &api, &playback);
+    auto *group = window.findChild<QButtonGroup *>("quickTagGroup");
+    auto *progress = window.findChild<QWidget *>("catalogProgress");
+    auto *list = window.findChild<RadioList *>();
+    QVERIFY(group && progress && list);
+    QByteArray endpoint;
+    http.onRequest = [&](QTcpSocket *, const QByteArray &target) {
+        if (target.contains("tag=jazz")) endpoint = target;
+        else http.respondJson(target,"[]");
+    };
+    window.show();
+    QTRY_VERIFY(!progress->isVisible());
+    group->button(3)->click();
+    QTRY_VERIFY(!endpoint.isEmpty());
+    QVERIFY(progress->isVisible());
+    if (scenario == "cancel") progress->findChild<QPushButton *>("cancelCatalogRequest")->click();
+    else if (scenario == "disconnect") http.client(endpoint)->abort();
+    else if (scenario == "bad-json") QVERIFY(http.respondJson(endpoint,"{broken"));
+    else if (scenario == "empty") QVERIFY(http.respondJson(endpoint,"[]"));
+    else if (scenario != "timeout") QVERIFY(http.respondJson(endpoint,"[]",scenario.toLatin1()+" error"));
+    QTRY_VERIFY(!progress->isVisible());
+    QCOMPARE(list->stationModel().size(),0);
+    QCOMPARE(group->checkedId(),3);
+    const auto message = window.statusBar()->currentMessage();
+    QVERIFY(!message.isEmpty());
+    const auto oldCount = http.requestCount(endpoint);
+    group->button(3)->click();
+    if (scenario == "empty") { QTest::qWait(90); QCOMPARE(http.requestCount(endpoint),oldCount); }
+    else QTRY_VERIFY(http.requestCount(endpoint) > oldCount);
+}
+
+void TuneScapeTests::testQuickTagLayout_data()
+{
+    testThemeScaling_data();
+}
+
+void TuneScapeTests::testQuickTagLayout()
+{
+    QFETCH(qreal,scale);
+    if (!qEnvironmentVariableIsSet("TUNESCAPE_TAG_SCALE_CHILD")) {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QProcess child;
+        auto env = QProcessEnvironment::systemEnvironment();
+        env.insert("TUNESCAPE_TAG_SCALE_CHILD","1");
+        env.insert("QT_SCALE_FACTOR",QString::number(scale));
+        env.insert("QT_SCALE_FACTOR_ROUNDING_POLICY","PassThrough");
+        env.insert("QT_QPA_PLATFORM","offscreen");
+        child.setProcessEnvironment(env);
+        const auto log = dir.filePath("tags.txt");
+        child.start(QCoreApplication::applicationFilePath(),{QString("testQuickTagLayout:")+QTest::currentDataTag(),"-o",log+",txt"});
+        QVERIFY(child.waitForStarted(5000));
+        if (!child.waitForFinished(20000)) { child.kill(); child.waitForFinished(); QFAIL("Quick Tags scaling subprocess timeout"); }
+        qInfo().noquote() << fileContents(log);
+        QCOMPARE(child.exitStatus(),QProcess::NormalExit);
+        QCOMPARE(child.exitCode(),0);
+        return;
+    }
+    AppearanceGuard appearance;
+    RadioBrowserApi api({}, 100);
+    ControlledAudio audio;
+    PlaybackController playback(audio);
+    Theme theme(*qApp);
+    MainWindow window(theme, nullptr, &api, &playback);
+    auto *ui = window.getUi();
+    auto *group = window.findChild<QButtonGroup *>("quickTagGroup");
+    QVERIFY(group);
+    window.show();
+    QCOMPARE(window.devicePixelRatioF(),scale);
+    for (const auto type : themeTypes()) {
+        QVERIFY(theme.applyTheme(type));
+        for (int width : {1180,720}) {
+            window.resize(width,660);
+            QCoreApplication::processEvents();
+            QCOMPARE(window.width(),width);
+            QCOMPARE(group->buttons().size(),14);
+            QVERIFY(ui->quickTags->height() <= 42);
+            QVERIFY(ui->quickTags->verticalScrollBar()->maximum() == 0);
+            QVERIFY(ui->quickTags->horizontalScrollBar()->maximum() > 0);
+            // Keep multiple rows visible even with both side panels open at 720 x 660 logical px.
+            QVERIFY2(ui->tableView->viewport()->height() >= 4 * ui->tableView->verticalHeader()->defaultSectionSize(),
+                     qPrintable(QString("theme %1, width %2, viewport %3 px").arg(int(type)).arg(width)
+                                .arg(ui->tableView->viewport()->height())));
+            QVERIFY(ui->playPause->isVisible() && ui->nowPlayingSidebar->isVisible());
+            auto *news = group->button(13);
+            news->setFocus();
+            QTRY_VERIFY(ui->quickTags->horizontalScrollBar()->value() > 0);
+            group->button(0)->setFocus();
+            QTRY_COMPARE(ui->quickTags->horizontalScrollBar()->value(),0);
+        }
+    }
+}
+
+static QSslConfiguration loopbackTlsConfiguration();
+
+namespace {
+using UpdateStatus = UpdateChecker::Status;
+constexpr auto UpdateRoute = "/releases/latest";
+
+QByteArray updateRelease(const QString &tag, bool draft = false, bool prerelease = false, QString url = {})
+{
+    if (url.isNull()) url = "https://github.com/grzesiekkedzior/TuneScape/releases/tag/" + tag;
+    return QJsonDocument(QJsonObject{{"tag_name", tag}, {"draft", draft}, {"prerelease", prerelease},
+                                    {"html_url", url}, {"body", "<img src='https://example.invalid'/>"}})
+        .toJson(QJsonDocument::Compact);
+}
+
+struct UpdateTestTime {
+    QDateTime utc = QDateTime::fromString("2026-11-29T20:00:00Z", Qt::ISODate);
+    qint64 elapsed = 0;
+    void advance(qint64 ms) { elapsed += ms; utc = utc.addMSecs(ms); }
+    UpdateChecker::TestInput input(const TestHttpServer &server, int startup = 0, int timeout = 1200)
+    {
+        return {server.url(UpdateRoute), AppVersion::number(), [this] { return utc; }, [this] { return elapsed; }, startup, timeout};
+    }
+};
+
+void writeUpdateHttp(QTcpSocket *socket, const QByteArray &status, const QByteArray &headers = {}, const QByteArray &body = {})
+{
+    socket->write("HTTP/1.1 " + status + "\r\nConnection: close\r\n" + headers + "\r\n" + body);
+    socket->disconnectFromHost();
+}
+
+UpdateChecker::Result updateResult(const QSignalSpy &spy, int index = 0)
+{
+    return spy.value(index).value(0).value<UpdateChecker::Result>();
+}
+}
+
+void TuneScapeTests::testUpdateVersions_data()
+{
+    QTest::addColumn<QString>("installed"); QTest::addColumn<QByteArray>("json"); QTest::addColumn<int>("status");
+    const auto add = [](const char *name, const QString &version, const QByteArray &json, UpdateStatus status) {
+        QTest::newRow(name) << version << json << int(status);
+    };
+    const QString installed = AppVersion::number();
+    add("identical", installed, updateRelease("7.0.0"), UpdateStatus::Current);
+    add("prefix", installed, updateRelease("v7.0.0"), UpdateStatus::Current);
+    add("patch", installed, updateRelease("v7.0.1"), UpdateStatus::Available);
+    add("minor", installed, updateRelease("7.1.0"), UpdateStatus::Available);
+    add("double-digit-minor", "7.9.0", updateRelease("v7.10.0"), UpdateStatus::Available);
+    add("major", installed, updateRelease("v8.0.0"), UpdateStatus::Available);
+    add("older", "7.1.0", updateRelease("v7.0.0"), UpdateStatus::Current);
+    add("draft", installed, updateRelease("v8.0.0", true), UpdateStatus::Ignored);
+    add("prerelease-flag", installed, updateRelease("v8.0.0", false, true), UpdateStatus::Ignored);
+    add("alpha", installed, updateRelease("v8.0.0-alpha.3"), UpdateStatus::Ignored);
+    add("beta", installed, updateRelease("8.0.0-beta"), UpdateStatus::Ignored);
+    add("rc", installed, updateRelease("v8.0.0-RC1"), UpdateStatus::Ignored);
+    add("not-version", installed, updateRelease("TuneScape8"), UpdateStatus::InvalidResponse);
+    add("partial", installed, updateRelease("v8.0"), UpdateStatus::InvalidResponse);
+    add("trailing", installed, updateRelease("v8.0.0xyz"), UpdateStatus::InvalidResponse);
+    add("overflow", installed, updateRelease("v2147483648.0.0"), UpdateStatus::InvalidResponse);
+    add("trailing-newline", installed, updateRelease("v8.0.0\n"), UpdateStatus::InvalidResponse);
+    add("no-flags", installed, R"({"tag_name":"v8.0.0"})", UpdateStatus::InvalidResponse);
+    add("no-tag", installed, R"({"draft":false,"prerelease":false})", UpdateStatus::InvalidResponse);
+    add("http-url", installed, updateRelease("v8.0.0", false, false, "http://github.com/grzesiekkedzior/TuneScape/releases/tag/v8.0.0"), UpdateStatus::InvalidResponse);
+    add("wrong-repo", installed, updateRelease("v8.0.0", false, false, "https://github.com/other/TuneScape/releases/tag/v8.0.0"), UpdateStatus::InvalidResponse);
+    add("wrong-tag", installed, updateRelease("v8.0.0", false, false, "https://github.com/grzesiekkedzior/TuneScape/releases/tag/v9.0.0"), UpdateStatus::InvalidResponse);
+    add("wrong-host", installed, updateRelease("v8.0.0", false, false, "https://github.com.example.invalid/grzesiekkedzior/TuneScape/releases/tag/v8.0.0"), UpdateStatus::InvalidResponse);
+    add("url-query", installed, updateRelease("v8.0.0", false, false, "https://github.com/grzesiekkedzior/TuneScape/releases/tag/v8.0.0?extra=1"), UpdateStatus::InvalidResponse);
+    add("url-userinfo", installed, updateRelease("v8.0.0", false, false, "https://somebody@github.com/grzesiekkedzior/TuneScape/releases/tag/v8.0.0"), UpdateStatus::InvalidResponse);
+}
+
+void TuneScapeTests::testUpdateVersions()
+{
+    QFETCH(QString, installed); QFETCH(QByteArray, json); QFETCH(int, status);
+    const auto result = UpdateChecker::evaluate(installed, json);
+    QCOMPARE(int(result.status), status);
+    if (result.status == UpdateStatus::Available) {
+        QVERIFY(!result.version.startsWith('v'));
+        QCOMPARE(result.releaseNotes.host(), QString("github.com"));
+    }
+}
+
+void TuneScapeTests::testUpdateHttp_data()
+{
+    QTest::addColumn<QString>("scenario"); QTest::addColumn<int>("status");
+    const auto add = [](const char *name, UpdateStatus status) { QTest::newRow(name) << QString(name) << int(status); };
+    add("normal", UpdateStatus::Available);
+    add("no-connection", UpdateStatus::Unavailable);
+    add("timeout", UpdateStatus::Unavailable);
+    for (const char *status : {"404", "500", "502", "503", "tls"}) add(status, UpdateStatus::Unavailable);
+    for (const char *status : {"bad-json", "missing-tag", "bad-tag", "large-declared", "large-streamed", "redirect", "https-http", "unsafe-test-endpoint"})
+        add(status, UpdateStatus::InvalidResponse);
+    add("exact-limit", UpdateStatus::Available);
+    add("exhausted-success", UpdateStatus::Available);
+    add("503-retry-after", UpdateStatus::Unavailable);
+}
+
+void TuneScapeTests::testUpdateHttp()
+{
+    QFETCH(QString, scenario); QFETCH(int, status);
+    QTemporaryDir dir; QVERIFY(dir.isValid());
+    AppConfig config(dir.filePath("application.properties"));
+    TestHttpServer target; QVERIFY(target.listen());
+    const auto originalTls = QSslConfiguration::defaultConfiguration();
+    const auto restoreTls = qScopeGuard([originalTls] { QSslConfiguration::setDefaultConfiguration(originalTls); });
+    std::unique_ptr<QTcpServer> transport = std::make_unique<QTcpServer>();
+    if (scenario == "tls" || scenario == "https-http") {
+        QVERIFY(QSslSocket::supportsSsl());
+        auto tls = std::make_unique<QSslServer>();
+        const auto serverTls = loopbackTlsConfiguration();
+        tls->setSslConfiguration(serverTls);
+        if (scenario == "https-http") {
+            auto trust = originalTls;
+            trust.setCaCertificates({serverTls.localCertificate()});
+            QSslConfiguration::setDefaultConfiguration(trust);
+        }
+        transport = std::move(tls);
+    }
+    TestHttpServer server(std::move(transport)); QVERIFY(server.listen());
+    server.onRequest = [&](QTcpSocket *socket, const QByteArray &path) {
+        QCOMPARE(path, QByteArray(UpdateRoute));
+        if (scenario == "timeout") return;
+        if (scenario == "no-connection") { socket->abort(); return; }
+        if (scenario == "redirect" || scenario == "https-http") {
+            writeUpdateHttp(socket, "302 Found", "Location: " + target.url("/must-not-follow").toEncoded() + "\r\nContent-Length: 0\r\n");
+            return;
+        }
+        if (scenario == "large-declared") {
+            QVERIFY(TestHttpServer::respond(socket, {}, 512 * 1024 + 1, "200 OK", "application/json"));
+            return;
+        }
+        if (scenario == "large-streamed") {
+            QVERIFY(TestHttpServer::respond(socket, QByteArray(512 * 1024 + 1, ' '), -1, "200 OK", "application/json"));
+            socket->disconnectFromHost(); return;
+        }
+        if (scenario == "exhausted-success" || scenario == "503-retry-after") {
+            const auto body = updateRelease("v7.1.0");
+            const auto extra = scenario == "exhausted-success"
+                ? "X-RateLimit-Remaining: 0\r\nX-RateLimit-Reset: 1795982520\r\n"
+                : "Retry-After: 120\r\n";
+            writeUpdateHttp(socket, scenario == "exhausted-success" ? "200 OK" : "503 Unavailable",
+                            QByteArray(extra) + "Content-Length: " + QByteArray::number(body.size()) + "\r\n", body);
+            return;
+        }
+        if (scenario.size() == 3 && scenario.at(0).isDigit()) {
+            QVERIFY(server.respondJson(path, "{}", scenario.toLatin1() + " Failure")); return;
+        }
+        auto body = updateRelease("v7.1.0");
+        if (scenario == "bad-json") body = "<not-json>";
+        else if (scenario == "missing-tag") body = "{}";
+        else if (scenario == "bad-tag") body = updateRelease("v7.1.0garbage");
+        else if (scenario == "exact-limit") body.append(QByteArray(512 * 1024 - body.size(), ' '));
+        QVERIFY(server.respondJson(path, body));
+    };
+    UpdateTestTime clock;
+    auto input = clock.input(server, 0, scenario == "timeout" ? 100 : 2500);
+    if (scenario == "unsafe-test-endpoint") input.loopback = QUrl("http://example.invalid:80/should-not-load");
+    UpdateChecker update(config, input);
+    QSignalSpy completed(&update, &UpdateChecker::completed);
+    QElapsedTimer timer; timer.start();
+    update.checkManually();
+    update.checkManually();
+    QTRY_COMPARE(completed.size(), 1);
+    QCOMPARE(int(updateResult(completed).status), status);
+    QVERIFY(completed.at(0).at(1).toBool());
+    QCOMPARE(target.requestCount(), 0);
+    QTRY_VERIFY(!update.findChild<QNetworkAccessManager *>());
+    if (scenario == "exhausted-success" || scenario == "503-retry-after")
+        QCOMPARE(config.updatePreferences().rateLimitUntilUtc, clock.utc.addSecs(120));
+    if (scenario == "normal") {
+        const auto headers = server.request(UpdateRoute).toLower();
+        QVERIFY(headers.contains(("User-Agent: " + AppVersion::userAgent().toLatin1() + " (https://github.com/grzesiekkedzior/TuneScape)").toLower()));
+        QVERIFY(headers.contains("accept: application/vnd.github+json"));
+        QVERIFY(headers.contains("x-github-api-version: 2026-03-10"));
+        QVERIFY(!headers.contains("authorization:") && !headers.contains("cookie:"));
+        QCOMPARE(server.requestCount(), 1);
+        qInfo() << "UpdateChecker loopback completion (ms):" << timer.elapsed() << "; object bytes:" << sizeof(UpdateChecker);
+    }
+    if (scenario == "tls" || scenario == "unsafe-test-endpoint") QCOMPARE(server.requestCount(), 0);
+}
+
+void TuneScapeTests::testUpdateRateLimit_data()
+{
+    QTest::addColumn<QByteArray>("status"); QTest::addColumn<QByteArray>("headers"); QTest::addColumn<int>("seconds");
+    QTest::newRow("primary-403") << QByteArray("403 Forbidden") << QByteArray("X-RateLimit-Remaining: 0\r\nX-RateLimit-Reset: 1795982520\r\n") << 120;
+    QTest::newRow("secondary-429") << QByteArray("429 Too Many Requests") << QByteArray("Retry-After: 90\r\n") << 90;
+    QTest::newRow("date-and-server-clock") << QByteArray("429 Too Many Requests")
+        << QByteArray("Date: Sun, 29 Nov 2026 21:00:00 GMT\r\nRetry-After: Sun, 29 Nov 2026 21:02:00 GMT\r\n") << 120;
+    QTest::newRow("larger-of-both") << QByteArray("403 Forbidden")
+        << QByteArray("Retry-After: 80\r\nX-RateLimit-Remaining: 0\r\nX-RateLimit-Reset: 1795982520\r\n") << 120;
+    QTest::newRow("fallback") << QByteArray("429 Too Many Requests") << QByteArray{} << 60;
+}
+
+void TuneScapeTests::testUpdateRateLimit()
+{
+    QFETCH(QByteArray, status); QFETCH(QByteArray, headers); QFETCH(int, seconds);
+    QTemporaryDir dir; QVERIFY(dir.isValid());
+    AppConfig config(dir.filePath("application.properties"));
+    TestHttpServer server; QVERIFY(server.listen());
+    server.onRequest = [&](QTcpSocket *socket, const QByteArray &path) {
+        if (server.requestCount() == 1) writeUpdateHttp(socket, status, "Content-Length: 0\r\n" + headers);
+        else QVERIFY(server.respondJson(path, updateRelease(AppVersion::number())));
+    };
+    UpdateTestTime clock;
+    const auto before = clock.utc;
+    {
+        UpdateChecker update(config, clock.input(server));
+        QSignalSpy done(&update, &UpdateChecker::completed);
+        update.checkManually();
+        QTRY_COMPARE(done.size(), 1);
+        QCOMPARE(updateResult(done).status, UpdateStatus::RateLimited);
+        QCOMPARE(config.updatePreferences().rateLimitUntilUtc, before.addSecs(seconds));
+        clock.advance(4000);
+        clock.utc = clock.utc.addDays(2);
+        update.checkManually();
+        QCOMPARE(done.size(), 2); // jumping the wall clock does not bypass in-process backoff
+        QCOMPARE(server.requestCount(), 1);
+        clock.utc = before.addSecs(4);
+    }
+    UpdateChecker restarted(config, clock.input(server));
+    QSignalSpy done(&restarted, &UpdateChecker::completed);
+    clock.utc = clock.utc.addDays(2); // do not bypass a *restored* cooldown by changing the clock
+    restarted.startAutomatic();
+    QVERIFY(QMetaObject::invokeMethod(&restarted, "checkAutomatic"));
+    restarted.checkManually();
+    QCOMPARE(done.size(), 1);
+    QCOMPARE(updateResult(done).status, UpdateStatus::RateLimited);
+    QCOMPARE(server.requestCount(), 1);
+    QVERIFY(restarted.setAutomaticEnabled(false));
+    clock.utc = before.addSecs(4);
+    clock.advance((seconds - 4) * 1000);
+    restarted.checkManually();
+    QTRY_COMPARE(done.size(), 2);
+    QCOMPARE(updateResult(done, 1).status, UpdateStatus::Current);
+    QCOMPARE(server.requestCount(), 2);
+}
+
+void TuneScapeTests::testUpdateScheduling()
+{
+    QTemporaryDir dir; QVERIFY(dir.isValid());
+    AppConfig config(dir.filePath("application.properties"));
+    TestHttpServer server; QVERIFY(server.listen());
+    server.onRequest = [&](QTcpSocket *, const QByteArray &path) {
+        QVERIFY(server.respondJson(path, "{}", "503 Unavailable"));
+    };
+    UpdateTestTime clock;
+    constexpr qint64 day = 86400000;
+    {
+        UpdateChecker update(config, clock.input(server, 5000));
+        QSignalSpy done(&update, &UpdateChecker::completed);
+        update.startAutomatic();
+        clock.advance(4999);
+        QVERIFY(QMetaObject::invokeMethod(&update, "checkAutomatic"));
+        QCOMPARE(server.requestCount(), 0);
+        clock.advance(1);
+        QVERIFY(QMetaObject::invokeMethod(&update, "checkAutomatic"));
+        QTRY_COMPARE(done.size(), 1);
+        QVERIFY(!done.at(0).at(1).toBool());
+        QCOMPARE(updateResult(done).status, UpdateStatus::Unavailable);
+        QCOMPARE(config.updatePreferences().lastAutomaticUtc, clock.utc);
+    }
+    const auto previously = clock.utc;
+    for (int restart = 0; restart < 3; ++restart) {
+        UpdateChecker update(config, clock.input(server));
+        update.startAutomatic();
+        QVERIFY(QMetaObject::invokeMethod(&update, "checkAutomatic"));
+        QCOMPARE(server.requestCount(), 1);
+    }
+    QVERIFY(config.setLastAutomaticUpdate(previously.addDays(2)));
+    UpdateChecker update(config, clock.input(server));
+    QSignalSpy done(&update, &UpdateChecker::completed);
+    update.startAutomatic();
+    QVERIFY(QMetaObject::invokeMethod(&update, "checkAutomatic"));
+    QCOMPARE(config.updatePreferences().lastAutomaticUtc, previously); // rollback recovery
+    clock.advance(day - 1);
+    clock.utc = clock.utc.addDays(7);
+    QVERIFY(QMetaObject::invokeMethod(&update, "checkAutomatic"));
+    QCOMPARE(server.requestCount(), 1); // a forward wall-clock jump does not shorten the interval
+    clock.advance(1);
+    QVERIFY(QMetaObject::invokeMethod(&update, "checkAutomatic"));
+    QTRY_COMPARE(done.size(), 1);
+    QCOMPARE(server.requestCount(), 2);
+    QVERIFY(update.setAutomaticEnabled(false));
+    clock.advance(day);
+    QVERIFY(QMetaObject::invokeMethod(&update, "checkAutomatic"));
+    QCOMPARE(server.requestCount(), 2);
+    for (int clicks = 0; clicks < 10; ++clicks) update.checkManually();
+    QTRY_COMPARE(done.size(), 2);
+    QVERIFY(done.at(1).at(1).toBool());
+    update.checkManually();
+    QCOMPARE(server.requestCount(), 3);
+    QVERIFY(!config.updatePreferences().automatic);
+}
+
+void TuneScapeTests::testUpdateCancellation()
+{
+    QTemporaryDir dir; QVERIFY(dir.isValid());
+    AppConfig config(dir.filePath("application.properties"));
+    TestHttpServer server; QVERIFY(server.listen());
+    UpdateTestTime clock;
+    auto update = std::make_unique<UpdateChecker>(config, clock.input(server, 0, 5000));
+    QSignalSpy done(update.get(), &UpdateChecker::completed);
+    update->startAutomatic();
+    QTRY_COMPARE(server.requestCount(), 1);
+    QVERIFY(update->setAutomaticEnabled(false));
+    QTRY_COMPARE(server.client(UpdateRoute)->state(), QAbstractSocket::UnconnectedState);
+    QCOMPARE(done.size(), 0);
+    update->checkManually();
+    QTRY_COMPARE(server.requestCount(), 2);
+    update->shutdown();
+    QTRY_COMPARE(server.client(UpdateRoute)->state(), QAbstractSocket::UnconnectedState);
+    update->checkManually();
+    QCOMPARE(server.requestCount(), 2);
+    QCOMPARE(done.size(), 0);
+    update = std::make_unique<UpdateChecker>(config, clock.input(server, 0, 5000));
+    update->checkManually();
+    QTRY_COMPARE(server.requestCount(), 3);
+    update.reset();
+    QTRY_COMPARE(server.client(UpdateRoute)->state(), QAbstractSocket::UnconnectedState);
+}
+
+void TuneScapeTests::testUpdatePreferences()
+{
+    QTemporaryDir dir; QVERIFY(dir.isValid());
+    const auto path = dir.filePath("application.properties");
+    QFile legacy(path);
+    QVERIFY(legacy.open(QIODevice::WriteOnly));
+    legacy.write("[General]\r\ntheme=dark\r\nnotifications=false\r\n[unknown]\r\nkey=keep\r\n[updates]\r\nlastCheckUtc=bad-time\r\n");
+    legacy.close();
+    AppConfig config(path);
+    QVERIFY(config.updatePreferences().automatic);
+    QVERIFY(!config.updatePreferences().lastAutomaticUtc.isValid());
+    QVERIFY(config.setAutomaticUpdates(false));
+    QVERIFY(config.setSkippedUpdate("7.1.0"));
+    QSettings persisted(path, QSettings::IniFormat);
+    QCOMPARE(persisted.value("unknown/key").toString(), QString("keep"));
+    QCOMPARE(persisted.value("theme").toString(), QString("dark"));
+    QVERIFY(!persisted.value("notifications").toBool());
+    QVERIFY(!config.updatePreferences().automatic);
+    QCOMPARE(config.updatePreferences().skippedVersion, QString("7.1.0"));
+    const auto corruptPath = dir.filePath("corrupt.properties");
+    const QByteArray corrupt = "[General\nnotifications=true\n";
+    QFile malformed(corruptPath);
+    QVERIFY(malformed.open(QIODevice::WriteOnly));
+    malformed.write(corrupt); malformed.close();
+    AppConfig bad(corruptPath);
+    QVERIFY(!bad.updatePreferences().automatic);
+    QVERIFY(!bad.setAutomaticUpdates(true));
+    QVERIFY(!bad.setSkippedUpdate("7.1.0"));
+    QCOMPARE(fileContents(corruptPath), corrupt);
+}
+
+void TuneScapeTests::testUpdatePresentation()
+{
+    AppearanceGuard appearance;
+    QTemporaryDir dir; QVERIFY(dir.isValid());
+    AppConfig settings(dir.filePath("application.properties"));
+    TestHttpServer server; QVERIFY(server.listen());
+    QString tag = "v7.1.0";
+    QByteArray status = "200 OK";
+    server.onRequest = [&](QTcpSocket *, const QByteArray &path) {
+        if (path == UpdateRoute) QVERIFY(server.respondJson(path, updateRelease(tag), status));
+        else if (path.startsWith("/json/")) QVERIFY(server.respondJson(path, "[]"));
+    };
+    RadioBrowserApi api({server.url("/")}, 1500);
+    ControlledAudio audio;
+    PlaybackController playback(audio);
+    Theme theme(*qApp);
+    MainWindow window(theme, nullptr, &api, &playback);
+    auto *list = window.findChild<RadioList *>(); QVERIFY(list);
+    auto &recording = list->getStreamRecorder();
+    auto &menu = *window.getUi()->menuButton->menu();
+    UpdateTestTime clock;
+    UpdateChecker checker(settings, clock.input(server));
+    UpdatePresenter presenter(window, menu, checker);
+    auto *manual = menu.findChild<QAction *>("checkForUpdates");
+    auto *automatic = menu.findChild<QAction *>("automaticUpdateChecks");
+    QVERIFY(manual && automatic && automatic->isChecked());
+    QSignalSpy done(&checker, &UpdateChecker::completed);
+    window.show();
+    const auto station = playbackStation("Active fixture", server.url("/audio"));
+    playback.play(station); audio.confirmPlaying();
+    recording.startRecording(server.url("/recording"), station.station, "mp3", dir.path());
+    QTRY_VERIFY(server.client("/recording"));
+    QVERIFY(TestHttpServer::respond(server.client("/recording"), "first"));
+    QTRY_COMPARE(recording.bytesWritten(), 5);
+    const auto generation = playback.generation();
+    const auto volume = window.getUi()->horizontalVolumeSlider->value();
+    const auto dialog = [&] { return window.findChild<QDialog *>("updateDialog"); };
+    const auto visible = [&] { return dialog() && dialog()->isVisible(); };
+    constexpr qint64 day = 86400000;
+
+    window.showMinimized();
+    checker.startAutomatic();
+    QVERIFY(QMetaObject::invokeMethod(&checker, "checkAutomatic"));
+    QTRY_COMPARE(done.size(), 1);
+    QVERIFY(!visible() && window.isMinimized());
+    window.showNormal();
+    QTRY_VERIFY(visible());
+    QVERIFY(!dialog()->isModal() && dialog()->testAttribute(Qt::WA_ShowWithoutActivating));
+    QVERIFY(dialog()->findChild<QLabel *>("latestVersion")->text().endsWith("7.1.0"));
+    QCOMPARE(dialog()->findChild<QLabel *>("message")->textFormat(), Qt::PlainText);
+    dialog()->findChild<QPushButton *>("later")->click();
+    QVERIFY(!visible());
+    QVERIFY(settings.updatePreferences().skippedVersion.isEmpty());
+
+    window.getUi()->minplr->click();
+    auto &mini = list->miniPlayerWindow();
+    QVERIFY(mini.isVisible() && !window.isVisible());
+    clock.advance(day);
+    QVERIFY(QMetaObject::invokeMethod(&checker, "checkAutomatic"));
+    QTRY_COMPARE(done.size(), 2);
+    QVERIFY(mini.isVisible() && !window.isVisible() && !visible());
+    mini.getMui()->maxWindow->click();
+    QTRY_VERIFY(visible());
+    dialog()->findChild<QPushButton *>("skip")->click();
+    QVERIFY(!visible());
+    QCOMPARE(settings.updatePreferences().skippedVersion, QString("7.1.0"));
+
+    clock.advance(day);
+    QVERIFY(QMetaObject::invokeMethod(&checker, "checkAutomatic"));
+    QTRY_COMPARE(done.size(), 3);
+    QVERIFY(!visible());
+    manual->trigger();
+    QTRY_VERIFY(visible());
+    QVERIFY(!dialog()->testAttribute(Qt::WA_ShowWithoutActivating));
+    QVERIFY(dialog()->findChild<QPushButton *>("download")->isVisible());
+    QCOMPARE(UpdateChecker::downloadUrl(), QUrl("https://sourceforge.net/projects/tunescape/files/"));
+    QCOMPARE(window.findChildren<QDialog *>("updateDialog").size(), 1);
+    dialog()->findChild<QPushButton *>("later")->click();
+
+    // The same visibility transition is used by Hide to Tray even on hosts without a tray.
+    window.hide();
+    tag = "v7.1.1";
+    clock.advance(day);
+    QVERIFY(QMetaObject::invokeMethod(&checker, "checkAutomatic"));
+    QTRY_COMPARE(done.size(), 5);
+    QVERIFY(!visible() && !window.isVisible());
+    window.show();
+    QTRY_VERIFY(visible());
+    QVERIFY(dialog()->findChild<QLabel *>("latestVersion")->text().endsWith("7.1.1"));
+    automatic->trigger();
+    QVERIFY(!automatic->isChecked() && !visible());
+    QVERIFY(!settings.updatePreferences().automatic);
+
+    status = "503 Unavailable";
+    manual->trigger();
+    QTRY_VERIFY(visible());
+    QVERIFY(dialog()->findChild<QLabel *>("message")->text().contains("Unable to check"));
+    QVERIFY(!dialog()->findChild<QPushButton *>("download")->isVisible());
+    dialog()->findChild<QPushButton *>("later")->click();
+    clock.advance(3000);
+    status = "200 OK";
+    tag = AppVersion::number();
+    manual->trigger();
+    QTRY_VERIFY(visible());
+    QVERIFY(dialog()->findChild<QLabel *>("message")->text().contains("latest version"));
+    QCOMPARE(playback.generation(), generation);
+    QCOMPARE(playback.state(), PlaybackController::State::Playing);
+    QCOMPARE(audio.attempts.size(), 1);
+    QCOMPARE(recording.state(), StreamRecorder::State::Recording);
+    QCOMPARE(window.getUi()->horizontalVolumeSlider->value(), volume);
+    QCOMPARE(server.client("/recording")->write("more", 4), 4);
+    QTRY_COMPARE(recording.bytesWritten(), 9);
+}
+
+void TuneScapeTests::testUpdateLayout_data() { testThemeScaling_data(); }
+
+void TuneScapeTests::testUpdateLayout()
+{
+    QFETCH(qreal, scale);
+    if (!qEnvironmentVariableIsSet("TUNESCAPE_UPDATE_SCALE_CHILD")) {
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        QProcess child;
+        auto env = QProcessEnvironment::systemEnvironment();
+        env.insert("TUNESCAPE_UPDATE_SCALE_CHILD", "1");
+        env.insert("QT_SCALE_FACTOR", QString::number(scale));
+        env.insert("QT_SCALE_FACTOR_ROUNDING_POLICY", "PassThrough");
+        env.insert("QT_QPA_PLATFORM", "offscreen");
+        child.setProcessEnvironment(env);
+        const auto log = dir.filePath("update-scale.txt");
+        child.start(QCoreApplication::applicationFilePath(), {QString("testUpdateLayout:") + QTest::currentDataTag(), "-o", log + ",txt"});
+        QVERIFY(child.waitForStarted(5000));
+        if (!child.waitForFinished(15000)) { child.kill(); child.waitForFinished(); QFAIL("Update scaling subprocess timeout"); }
+        qInfo().noquote() << fileContents(log);
+        QCOMPARE(child.exitStatus(), QProcess::NormalExit); QCOMPARE(child.exitCode(), 0);
+        return;
+    }
+    AppearanceGuard appearance;
+    QTemporaryDir dir; QVERIFY(dir.isValid());
+    Theme theme(*qApp);
+    QMainWindow window;
+    QMenu menu(&window);
+    AppConfig settings(dir.filePath("application.properties"));
+    TestHttpServer server; QVERIFY(server.listen());
+    server.onRequest = [&](QTcpSocket *, const QByteArray &path) { QVERIFY(server.respondJson(path, updateRelease("v8.0.0"))); };
+    UpdateTestTime clock;
+    UpdateChecker checker(settings, clock.input(server));
+    UpdatePresenter presenter(window, menu, checker);
+    window.show();
+    menu.findChild<QAction *>("checkForUpdates")->trigger();
+    QTRY_VERIFY(window.findChild<QDialog *>("updateDialog"));
+    auto *dialog = window.findChild<QDialog *>("updateDialog");
+    QVERIFY(dialog->isVisible());
+    QCOMPARE(dialog->devicePixelRatioF(), scale);
+    for (const auto type : themeTypes()) {
+        QVERIFY(theme.applyTheme(type));
+        dialog->adjustSize();
+        QVERIFY(dialog->width() <= dialog->screen()->availableGeometry().width());
+        QVERIFY(dialog->height() <= dialog->screen()->availableGeometry().height());
+        for (const auto &name : {"download", "notes", "skip", "later"}) {
+            auto *button = dialog->findChild<QPushButton *>(name);
+            QVERIFY(button && button->isVisible());
+            QVERIFY(button->width() >= button->fontMetrics().horizontalAdvance(button->text()));
+            QVERIFY(dialog->rect().contains(button->geometry()));
+        }
+        QVERIFY(dialog->findChild<QLabel *>("message")->wordWrap());
+    }
 }
 
 void TuneScapeTests::testThemeLoading_data()

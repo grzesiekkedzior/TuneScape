@@ -33,6 +33,7 @@ const char *name(Component c)
     case Component::StreamRecorder: return "StreamRecorder";
     case Component::PlaybackController: return "PlaybackController";
     case Component::MediaPlayer: return "QMediaPlayer";
+    case Component::UpdateChecker: return "UpdateChecker";
     }
     return "Network";
 }
@@ -52,6 +53,7 @@ const char *name(Kind k)
     case Kind::Recovered: return "recovered";
     case Kind::Deadline: return "operation-deadline";
     case Kind::MediaFailure: return "media-source-error";
+    case Kind::RateLimited: return "rate-limited";
     }
     return "network-event";
 }

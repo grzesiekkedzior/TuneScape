@@ -9,16 +9,33 @@
 #include "include/jsonlistprocessor.h"
 #include <QPersistentModelIndex>
 #include <QAbstractProxyModel>
+#include <QButtonGroup>
 #include <QScopeGuard>
 #include <QTimer>
 #include <QHeaderView>
 #include <QJsonObject>
 #include <QRegularExpression>
+#include <QScrollBar>
 #include <QSignalBlocker>
+#include <QStyle>
 #include <QUrl>
+#include <QUrlQuery>
 #include <algorithm>
 #include <utility>
 #include "include/StationDetailsDialog.h"
+
+namespace {
+struct QuickTag { const char *label; const char *apiValue; };
+constexpr QuickTag QuickTags[] = {
+    {QT_TR_NOOP("All"), ""}, {QT_TR_NOOP("Rock"), "rock"}, {QT_TR_NOOP("Pop"), "pop"},
+    {QT_TR_NOOP("Jazz"), "jazz"}, {QT_TR_NOOP("Blues"), "blues"},
+    {QT_TR_NOOP("Classical"), "classical"}, {QT_TR_NOOP("Electronic"), "electronic"},
+    {QT_TR_NOOP("Chillout"), "chillout"}, {QT_TR_NOOP("Ambient"), "ambient"},
+    {QT_TR_NOOP("80s"), "80s"}, {QT_TR_NOOP("90s"), "90s"}, {QT_TR_NOOP("Metal"), "metal"},
+    {QT_TR_NOOP("Country"), "country"}, {QT_TR_NOOP("News"), "news"}
+};
+constexpr int QuickTagResultLimit = 20;
+}
 
 RadioList::RadioList(Ui::MainWindow *ui, FavoriteManager *favoriteManager, RadioBrowserApi *catalog,
                      PlaybackController *playback)
@@ -31,6 +48,7 @@ RadioList::RadioList(Ui::MainWindow *ui, FavoriteManager *favoriteManager, Radio
     , iconLoader(this)
 {
     connect(ui->centralwidget, &QObject::destroyed, this, &RadioList::detachView);
+    setupQuickTags();
     m_catalogProgress = new QWidget(ui->statusbar);
     m_catalogProgress->setObjectName("catalogProgress");
     auto *progressLayout = new QHBoxLayout(m_catalogProgress);
@@ -57,6 +75,12 @@ RadioList::RadioList(Ui::MainWindow *ui, FavoriteManager *favoriteManager, Radio
         } else {
             cancelSearch();
             hideCatalogProgress(m_progressRequest);
+            if (m_quickTag > 0) {
+                setQuickTag(0);
+                allStations[SEARCH].clear();
+                currentPlaylistIndex = TOP;
+                m_playlistDisplayPending = true;
+            }
         }
     });
 
@@ -373,6 +397,7 @@ void RadioList::switchToPlaylist(Stations station)
     }
     cancelSearch();
     hideCatalogProgress(m_progressRequest);
+    setQuickTag(0);
     currentPlaylistIndex = station;
     displayPlaylist();
     if (station <= Stations::NEW)
@@ -680,6 +705,7 @@ void RadioList::displayPlaylist()
     if (!ui || currentPlaylistIndex < TOP || currentPlaylistIndex > SEARCH)
         return;
     m_playlistDisplayPending = false;
+    ui->quickTags->setVisible(currentPlaylistIndex != FAVORITE);
     radioStationsModel->setStations(allStations[currentPlaylistIndex]);
     emit playlistDisplayed(static_cast<Stations>(currentPlaylistIndex));
 }
@@ -696,15 +722,82 @@ void RadioList::searchStations()
 {
     if (!ui || !m_catalog)
         return;
+    setQuickTag(-1);
+    runStationSearch(RadioBrowserApi::endpoint("json/stations/search", "name", ui->serachInput->text()),
+                     tr("Searching Radio Browser…"));
+}
+
+void RadioList::setupQuickTags()
+{
+    auto *area = ui->quickTags;
+    m_quickTags = new QButtonGroup(area);
+    m_quickTags->setObjectName("quickTagGroup");
+    ui->quickTagsLayout->setSizeConstraint(QLayout::SetMinimumSize);
+    for (int id = 0; id < int(std::size(QuickTags)); ++id) {
+        auto *button = new QPushButton(tr(QuickTags[id].label), ui->quickTagsContents);
+        button->setObjectName("quickTagChip");
+        button->setCheckable(true);
+        button->setAutoDefault(false);
+        ui->quickTagsLayout->addWidget(button);
+        m_quickTags->addButton(button, id);
+    }
+    ui->quickTagsLayout->addStretch();
+    auto *contents = ui->quickTagsContents;
+    area->setFixedHeight(contents->sizeHint().height() + area->horizontalScrollBar()->sizeHint().height());
+    connect(m_quickTags, &QButtonGroup::idClicked, this, &RadioList::selectQuickTag);
+    connect(qApp, &QApplication::focusChanged, area, [area](QWidget *, QWidget *focused) {
+        if (focused && area->widget()->isAncestorOf(focused))
+            area->ensureWidgetVisible(focused, 4, 0);
+    });
+    setQuickTag(0);
+}
+
+void RadioList::setQuickTag(int tag)
+{
+    m_quickTag = tag;
+    m_quickTagResolved = false;
+    m_quickTags->setExclusive(false);
+    for (auto *button : m_quickTags->buttons())
+        button->setChecked(m_quickTags->id(button) == tag);
+    m_quickTags->setExclusive(true);
+    if (tag <= 0)
+        ui->quickTags->horizontalScrollBar()->setValue(0);
+}
+
+void RadioList::selectQuickTag(int tag)
+{
+    if (!ui || !m_catalog || tag < 0 || tag >= int(std::size(QuickTags)))
+        return;
+    if (tag == m_quickTag && (tag == 0 || m_searchRequest || m_quickTagResolved))
+        return;
+    ui->serachInput->clear();
+    if (tag == 0) {
+        allStations[SEARCH].clear();
+        switchToPlaylist(TOP);
+        return;
+    }
+    setQuickTag(tag);
+    auto endpoint = RadioBrowserApi::endpoint("json/stations/search", "tag", QLatin1String(QuickTags[tag].apiValue));
+    QUrlQuery query(endpoint);
+    query.addQueryItem("tagExact", "true");
+    query.addQueryItem("limit", QString::number(QuickTagResultLimit));
+    query.addQueryItem("hidebroken", "true");
+    query.addQueryItem("order", "votes");
+    query.addQueryItem("reverse", "true");
+    endpoint.setQuery(query);
+    runStationSearch(endpoint, tr("Finding stations tagged %1…").arg(tr(QuickTags[tag].label)), QuickTagResultLimit);
+}
+
+void RadioList::runStationSearch(const QUrl &endpoint, const QString &message, int limit)
+{
     cancelSearch();
     hideCatalogProgress(m_progressRequest);
-    const auto endpoint = RadioBrowserApi::endpoint("json/stations/search", "name", ui->serachInput->text());
     allStations[Stations::SEARCH].clear();
     currentPlaylistIndex = Stations::SEARCH;
     ui->tabRadioListWidget->setCurrentIndex(0);
     displayPlaylist();
 
-    m_searchRequest = m_catalog->request(endpoint, this, [this](auto id, const auto &result) {
+    m_searchRequest = m_catalog->request(endpoint, this, [this, limit](auto id, const auto &result) {
         if (id != m_searchRequest)
             return;
         m_searchRequest = 0;
@@ -712,11 +805,19 @@ void RadioList::searchStations()
         using Status = RadioBrowserApi::Status;
         if (currentPlaylistIndex == Stations::SEARCH && ui->tabRadioListWidget->currentIndex() == 0
             && (result.status == Status::Success || result.status == Status::EmptyResult)) {
-            allStations[Stations::SEARCH] = JsonListProcessor::stationsFromJson(result.data);
+            if (limit && result.data.size() > limit) {
+                QJsonArray bounded;
+                for (int row = 0; row < limit; ++row)
+                    bounded.append(result.data.at(row));
+                allStations[SEARCH] = JsonListProcessor::stationsFromJson(bounded);
+            } else {
+                allStations[SEARCH] = JsonListProcessor::stationsFromJson(result.data);
+            }
+            m_quickTagResolved = limit > 0;
             displayPlaylist();
         }
     });
-    showCatalogProgress(m_searchRequest, tr("Searching Radio Browser…"));
+    showCatalogProgress(m_searchRequest, message);
 }
 
 void RadioList::showStationContextMenu(const QPoint &position)

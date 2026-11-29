@@ -77,6 +77,64 @@ QWidget#centralwidget QPushButton:pressed:enabled, QWidget#centralwidget QToolBu
     color: @text;
 }
 QWidget#centralwidget QToolButton::menu-indicator { image: none; width: 0; height: 0; }
+
+QWidget#centralwidget QScrollArea#quickTags,
+QWidget#centralwidget QWidget#quickTagsContents { background: transparent; border: 0; }
+QWidget#centralwidget QScrollArea#quickTags QPushButton#quickTagChip {
+    background: @surface;
+    color: @text;
+    border: 1px solid @line;
+    border-radius: 9px;
+    padding: 3px 10px;
+}
+QWidget#centralwidget QScrollArea#quickTags QPushButton#quickTagChip:hover:enabled {
+    background: @hover;
+    border-color: @accent;
+}
+QWidget#centralwidget QScrollArea#quickTags QPushButton#quickTagChip:checked {
+    background: @selected;
+    border-color: @accent;
+}
+QWidget#centralwidget QScrollArea#quickTags QPushButton#quickTagChip:pressed:enabled {
+    background: @hover;
+    border-color: @text;
+}
+QWidget#centralwidget QScrollArea#quickTags QPushButton#quickTagChip:disabled {
+    background: @surface;
+    color: @muted;
+    border-color: @line;
+}
+QWidget#centralwidget QScrollArea#quickTags QPushButton#quickTagChip:focus { border-color: @text; }
+QWidget#centralwidget QScrollArea#quickTags QScrollBar:horizontal {
+    height: 6px;
+    background: transparent;
+    border: 0;
+    margin: 1px 0 0;
+}
+QWidget#centralwidget QScrollArea#quickTags QScrollBar::handle:horizontal {
+    min-width: 24px;
+    border-radius: 2px;
+    background: @line;
+}
+QWidget#centralwidget QScrollArea#quickTags QScrollBar::handle:horizontal:hover { background: @muted; }
+QWidget#centralwidget QScrollArea#quickTags QScrollBar::add-line:horizontal,
+QWidget#centralwidget QScrollArea#quickTags QScrollBar::sub-line:horizontal { width: 0; }
+QWidget#centralwidget QScrollArea#quickTags QScrollBar::add-page:horizontal,
+QWidget#centralwidget QScrollArea#quickTags QScrollBar::sub-page:horizontal { background: transparent; }
+
+QDialog#updateDialog { background: @background; color: @text; }
+QDialog#updateDialog QLabel { color: @muted; }
+QDialog#updateDialog QLabel#message { color: @text; font-weight: 700; font-size: 16px; min-width: 250px; }
+QDialog#updateDialog QPushButton {
+    background: @surface; color: @text; border: 1px solid @line;
+    border-radius: 8px; min-height: 28px; padding: 2px 10px;
+}
+QDialog#updateDialog QPushButton:hover:enabled { background: @hover; }
+QDialog#updateDialog QPushButton:pressed:enabled { background: @selected; }
+QDialog#updateDialog QPushButton:focus { border-color: @text; }
+QDialog#updateDialog QPushButton#download { border-color: @accent; background: @selected; }
+QDialog#updateDialog QPushButton#download:hover:enabled { background: @hover; }
+
 /* Popup menus share the shell palette, including Qt-rendered tray menus. */
 QMenu, QWidget#centralwidget QMenu {
     background: @surface;

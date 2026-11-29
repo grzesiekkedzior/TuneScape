@@ -1,5 +1,6 @@
 #include <QApplication>
 #include <QDebug>
+#include <QMenu>
 #include <QStandardPaths>
 #include "include/AppVersion.h"
 #include "include/NetworkErrorLog.h"
@@ -7,6 +8,7 @@
 #include "include/mainwindow.h"
 #include "include/music_data/MetadataDebugLog.h"
 #include "include/theme.h"
+#include "include/view/UpdatePresenter.h"
 
 int main(int argc, char *argv[])
 {
@@ -28,9 +30,14 @@ int main(int argc, char *argv[])
     }
     Theme theme(a);
     MainWindow w{theme};
+    AppConfig settings(QStringLiteral("application.properties"));
+    UpdateChecker updateChecker(settings);
+    UpdatePresenter updatePresenter(w, *w.getUi()->menuButton->menu(), updateChecker);
+    QObject::connect(&a, &QCoreApplication::aboutToQuit, &updateChecker, &UpdateChecker::shutdown);
     w.setWindowIcon(QIcon(":/images/img/radio96x96.png"));
     w.setWindowTitle("TuneScape");
     w.show();
+    updateChecker.startAutomatic();
     const auto result = a.exec();
     NetworkErrorLog::instance().shutdown();
     return result;

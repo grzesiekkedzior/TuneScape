@@ -16,9 +16,9 @@ class NetworkErrorLog final : public QObject
 {
 public:
     enum class Component { JsonRequestQueue, MusicBrainzClient, CoverArtClient, RadioBrowserApi, IconLoader,
-                           StreamReader, StreamRecorder, PlaybackController, MediaPlayer };
+                           StreamReader, StreamRecorder, PlaybackController, MediaPlayer, UpdateChecker };
     enum class Kind { Failure, Timeout, InvalidResponse, DnsFailure, Interrupted, RetryScheduled,
-                      RetryFinished, RetryExhausted, RetryRecovered, Recovered, Deadline, MediaFailure };
+                      RetryFinished, RetryExhausted, RetryRecovered, Recovered, Deadline, MediaFailure, RateLimited };
     enum class Detail { None, Html, UnsupportedImage, InvalidImage, InvalidDimensions, ImageDownloadLimit };
     struct Event {
         Component component = Component::JsonRequestQueue;

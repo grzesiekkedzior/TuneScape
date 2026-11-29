@@ -8,7 +8,7 @@
 
 namespace retry_after {
 // Saturate so a server-supplied value cannot overflow elapsed time arithmetic.
-inline qint64 delayMs(QByteArray value)
+inline qint64 delayMs(QByteArray value, const QDateTime &reference = QDateTime::currentDateTimeUtc())
 {
     constexpr qint64 maxDelay = std::numeric_limits<qint64>::max() / 4;
     value = value.trimmed();
@@ -24,7 +24,7 @@ inline qint64 delayMs(QByteArray value)
         date += " +0000";
     }
     const auto target = QDateTime::fromString(date, Qt::RFC2822Date);
-    return target.isValid() ? qBound(qint64(0), QDateTime::currentDateTimeUtc().msecsTo(target), maxDelay) : -1;
+    return target.isValid() ? qBound(qint64(0), reference.msecsTo(target), maxDelay) : -1;
 }
 }
 #endif
