@@ -1,4 +1,5 @@
 #include "include/theme.h"
+#include "include/IniSettings.h"
 
 #include <QFile>
 #include <QIconEngine>
@@ -144,7 +145,7 @@ Theme::Theme(QApplication &application, QObject *parent, QString themeDirectory)
 {
     const Type savedTheme = loadSavedTheme();
 
-    if (!applyTheme(savedTheme) && !applyTheme(Type::System)) {
+    if (!applyTheme(savedTheme, false) && !applyTheme(Type::System, false)) {
         // A missing resource must leave a usable native UI, never a path interpreted as QSS.
         m_application.setProperty(AccentColorProperty, {});
         m_application.setProperty(IconColorProperty, {});
@@ -162,6 +163,11 @@ Theme::Type Theme::currentTheme() const
 }
 
 bool Theme::applyTheme(Type theme)
+{
+    return applyTheme(theme, true);
+}
+
+bool Theme::applyTheme(Type theme, bool persist)
 {
     const QString path = themePath(theme);
     const QString controls = loadStyleSheet(m_themeDirectory + "/Controls.qss");
@@ -197,7 +203,8 @@ bool Theme::applyTheme(Type theme)
                                + colorizeShell(shell, colors));
     m_currentTheme = theme;
 
-    saveTheme(theme);
+    if (persist)
+        saveTheme(theme);
     emit themeChanged(theme);
 
     return true;
@@ -260,8 +267,15 @@ Theme::Type Theme::loadSavedTheme() const
 
 void Theme::saveTheme(Type theme) const
 {
-    QSettings settings(QString::fromLatin1(SettingsFile), QSettings::IniFormat);
+    const auto path = QString::fromLatin1(SettingsFile);
+    if (!ini_settings::canUpdate(path))
+        return;
+    QSettings settings(path, QSettings::IniFormat);
 
+    // Force parsing before a write: preserve an unreadable user configuration.
+    (void)settings.allKeys();
+    if (settings.status() != QSettings::NoError)
+        return;
     settings.setValue(QString::fromLatin1(ThemeProperty), themeToString(theme));
 
     settings.sync();

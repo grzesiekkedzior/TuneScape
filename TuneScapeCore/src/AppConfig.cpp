@@ -1,91 +1,49 @@
 #include "include/AppConfig.h"
+#include "include/IniSettings.h"
 #include <QDebug>
-#include <QFile>
-#include <QTextStream>
+#include <QFileInfo>
+#include <QSettings>
 
-AppConfig::AppConfig(QString path)
-{
-    file = new QFile(path);
-    if (!file->exists()) {
-        if (file->open(QIODevice::WriteOnly | QIODevice::Text)) {
-            QTextStream out(file);
-            out << "notifications=true" << Qt::endl;
-            out << "darktheme=false" << Qt::endl;
-            file->close();
-        } else {
-            qDebug() << "Can't create file: " << file->errorString();
-        }
-    } else {
-        qDebug() << "File already exists, not modifying: " << path;
-    }
+namespace {
+constexpr auto NotificationsKey = "notifications";
 }
 
-AppConfig::~AppConfig()
+AppConfig::AppConfig(QString path)
+    : m_path(QFileInfo(path).absoluteFilePath())
 {
-    delete file;
+    if (checkFile())
+        return;
+    QSettings settings(m_path, QSettings::IniFormat);
+    settings.setValue(QLatin1String(NotificationsKey), true);
+    settings.setValue(QStringLiteral("darktheme"), false);
+    settings.sync();
+    if (settings.status() != QSettings::NoError)
+        qWarning() << "Cannot create TuneScape settings";
 }
 
 bool AppConfig::checkFile()
 {
-    return file->exists();
+    return QFileInfo::exists(m_path);
 }
 
 bool AppConfig::checkBoolState(QString properties)
 {
-    if (!file->open(QIODevice::ReadOnly | QIODevice::Text))
-        return false;
-
-    bool result = false;
-    while (!file->atEnd()) {
-        QByteArray line = file->readLine().trimmed();
-        if (line.contains(properties.toStdString())) {
-            QList<QByteArray> parts = line.split('=');
-            if (parts.size() == 2 && parts[1].trimmed() == "true") {
-                result = true;
-                break;
-            }
-        }
-    }
-    file->close();
-    return result;
+    const QSettings settings(m_path, QSettings::IniFormat);
+    const auto value = settings.value(properties, properties == QLatin1String(NotificationsKey));
+    return value.toString() == QStringLiteral("true");
 }
 
 bool AppConfig::changeBoolState(bool state, QString properties)
 {
-    if (!checkFile())
+    if (!checkFile() || !ini_settings::canUpdate(m_path))
         return false;
-
-    QVector<QByteArray> lines;
-    if (!file->open(QIODevice::ReadOnly | QIODevice::Text))
+    QSettings settings(m_path, QSettings::IniFormat);
+    const bool present = settings.allKeys().contains(properties);
+    if (settings.status() != QSettings::NoError || (!present && properties != QLatin1String(NotificationsKey)))
         return false;
-
-    while (!file->atEnd()) {
-        lines.append(file->readLine());
-    }
-    file->close();
-
-    bool found = false;
-    for (int i = 0; i < lines.size(); ++i) {
-        if (lines[i].contains(properties.toStdString())) {
-            QList<QByteArray> parts = lines[i].split('=');
-            if (parts.size() == 2) {
-                parts[1] = state ? "true\n" : "false\n";
-                lines[i] = parts.join('=');
-                found = true;
-                break;
-            }
-        }
-    }
-
-    if (!found)
-        return false;
-
-    if (!file->open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate))
-        return false;
-
-    for (const QByteArray &line : lines) {
-        file->write(line);
-    }
-    file->close();
-    return true;
+    // Theme writes the same INI file. Use its exact keys and atomic sync rather
+    // than searching for substrings and truncating the existing file.
+    settings.setValue(properties, state);
+    settings.sync();
+    return settings.status() == QSettings::NoError;
 }

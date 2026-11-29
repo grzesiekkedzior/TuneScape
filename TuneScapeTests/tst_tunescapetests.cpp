@@ -27,6 +27,7 @@
 #include <QSortFilterProxyModel>
 #include <QPainter>
 #include <QSettings>
+#include <QScopeGuard>
 #include <QFontDatabase>
 #include <QStandardPaths>
 #include <QStyleOptionButton>
@@ -73,9 +74,10 @@ namespace {
 class TestHttpServer
 {
 public:
-    TestHttpServer()
+    explicit TestHttpServer(std::unique_ptr<QTcpServer> transport = std::make_unique<QTcpServer>())
+        : m_transport(std::move(transport)), server(*m_transport)
     {
-        QObject::connect(&server, &QTcpServer::newConnection, &server, [this] {
+        QObject::connect(&server, &QTcpServer::pendingConnectionAvailable, &server, [this] {
             auto *socket = server.nextPendingConnection();
             QObject::connect(socket, &QTcpSocket::readyRead, socket,
                              [this, socket, request = QByteArray()]() mutable {
@@ -97,7 +99,8 @@ public:
 
     QUrl url(const QString &target) const
     {
-        return QUrl(QStringLiteral("http://127.0.0.1:%1%2").arg(server.serverPort()).arg(target));
+        const QLatin1String scheme(qobject_cast<const QSslServer *>(&server) ? "https" : "http");
+        return QUrl(QStringLiteral("%1://127.0.0.1:%2%3").arg(scheme).arg(server.serverPort()).arg(target));
     }
 
     QTcpSocket *client(const QByteArray &target) const { return clients.value(target); }
@@ -153,7 +156,8 @@ private:
     QHash<QByteArray, QTcpSocket *> clients;
     QHash<QByteArray, QByteArray> requestHeaders;
     QHash<QByteArray, int> counts;
-    QTcpServer server;
+    std::unique_ptr<QTcpServer> m_transport;
+    QTcpServer &server;
 };
 
 QByteArray imageFixture(const QSize &size, const QColor &color)
@@ -485,6 +489,7 @@ private slots:
     void testAppConfigCheckFileIsExists();
     void testAppConfigCheckBoolState();
     void testAppConfigChangeBoolState();
+    void testStage7d4LegacyConfig();
     void testMiniPlayerIsVisible();
     void testFavoriteAddAndRemove();
     void testFavoriteRoundTrip_data();
@@ -506,6 +511,8 @@ private slots:
     void testRecordingRestartsWithoutMixingSessions();
     void testRecordingConnectionEnds_data();
     void testRecordingConnectionEnds();
+    void testRecordingRedirects_data();
+    void testRecordingRedirects();
     void testRecordingShortWrites_data();
     void testRecordingShortWrites();
     void testStationChangeStopsRecording();
@@ -3147,7 +3154,7 @@ void TuneScapeTests::testRecordingConnectionEnds()
         QCOMPARE(failed.first().at(2).toLongLong(), expected.size());
     }
     QCOMPARE(recorder.bytesWritten(), expected.size());
-    QVERIFY(QFileInfo::exists(recorder.filePath()));
+    QCOMPARE(QFileInfo::exists(recorder.filePath()), !expected.isEmpty());
     QCOMPARE(fileContents(recorder.filePath()), expected);
 }
 
@@ -3186,7 +3193,7 @@ void TuneScapeTests::testRecordingShortWrites()
     if (!succeeded)
         QCOMPARE(failed.first().at(2).toLongLong(), expected.size());
     QCOMPARE(recorder.bytesWritten(), expected.size());
-    QVERIFY(QFileInfo::exists(recorder.filePath()));
+    QCOMPARE(QFileInfo::exists(recorder.filePath()), !expected.isEmpty());
     QCOMPARE(fileContents(recorder.filePath()), expected);
 }
 
@@ -3949,6 +3956,45 @@ struct AppearanceGuard {
     }
 };
 
+} // namespace
+
+void TuneScapeTests::testStage7d4LegacyConfig()
+{
+    AppearanceGuard appearance;
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto cwd = QDir::currentPath();
+    QVERIFY(QDir::setCurrent(directory.path()));
+    const auto reset = qScopeGuard([cwd] { QDir::setCurrent(cwd); });
+    const auto path = directory.filePath("application.properties");
+    const QString notifications = "notifications";
+    // v6.0.0 wrote these two flat keys; its QSettings theme lives in the same INI.
+    QVERIFY(writeFixture(path, "notifications=false\r\ndarktheme=true\r\n[General]\r\ntheme=dark\r\n[custom]\r\nnotifications=true\r\n"));
+    Theme legacy(*qApp);
+    QCOMPARE(legacy.currentTheme(), Theme::Type::Dark);
+    AppConfig prefs(path);
+    QVERIFY(!prefs.checkBoolState(notifications));
+    QVERIFY(prefs.changeBoolState(true, notifications));
+    QVERIFY(AppConfig(path).checkBoolState(notifications));
+    QSettings saved(path, QSettings::IniFormat);
+    QCOMPARE(saved.value("theme").toString(), QString("dark"));
+    QCOMPARE(saved.value("custom/notifications").toString(), QString("true"));
+    QVERIFY(saved.value("darktheme").toBool());
+
+    // A theme-only INI is what the real initialization order created on first run.
+    QVERIFY(writeFixture(path, "[General]\ntheme=system\n"));
+    QVERIFY(prefs.checkBoolState(notifications));
+    QVERIFY(prefs.changeBoolState(false, notifications));
+    QVERIFY(!AppConfig(path).checkBoolState(notifications));
+    const QByteArray malformed("[broken section\nnotifications=true\n");
+    QVERIFY(writeFixture(path, malformed));
+    Theme fallback(*qApp);
+    QCOMPARE(fileContents(path), malformed);
+    QVERIFY(!prefs.changeBoolState(false, notifications));
+    QCOMPARE(fileContents(path), malformed);
+}
+
+namespace {
 QPalette testPalette(bool dark)
 {
     QPalette result;
@@ -6283,11 +6329,9 @@ void TuneScapeTests::testNetworkRetryCancellationAndDeadline()
     QCOMPARE(http.requestCount("/long"), 1);
 }
 
-void TuneScapeTests::testNetworkRetryCertificate()
+static QSslConfiguration loopbackTlsConfiguration()
 {
-    if (!QSslSocket::supportsSsl())
-        QSKIP("No SSL backend available");
-    // Self-signed localhost fixture. The key is public test data and is not trusted.
+    // Self-signed 127.0.0.1 certificate. The key is public fixture data.
     const auto cert = QByteArrayLiteral(
         "-----BEGIN CERTIFICATE-----\n"
         "MIIBjzCCATSgAwIBAgIUGdEekQb+cUJbrpV7CjEv4hhgfSowCgYIKoZIzj0EAwIw\n"
@@ -6306,10 +6350,18 @@ void TuneScapeTests::testNetworkRetryCertificate()
         "Q7NMDc+Bm1em9tVUyZJh9hQ7Pj+hRANCAARbzyAgiA4o+KPMkr8Odej8ud1wGMig\n"
         "P7pjJ09JFWWgoBkPu6drlDObfcI268FsFG73cvKNvuJ1k/mV1VSRHZu5\n"
         "-----END PRIVATE KEY-----\n");
-    QSslServer server;
     auto config = QSslConfiguration::defaultConfiguration();
     config.setLocalCertificate(QSslCertificate(cert));
     config.setPrivateKey(QSslKey(key, QSsl::Ec));
+    return config;
+}
+
+void TuneScapeTests::testNetworkRetryCertificate()
+{
+    if (!QSslSocket::supportsSsl())
+        QSKIP("No SSL backend available");
+    QSslServer server;
+    const auto config = loopbackTlsConfiguration();
     QVERIFY(!config.localCertificate().isNull());
     QVERIFY(!config.privateKey().isNull());
     server.setSslConfiguration(config);
@@ -6325,6 +6377,106 @@ void TuneScapeTests::testNetworkRetryCertificate()
     QTRY_COMPARE(error, int(QNetworkReply::SslHandshakeFailedError));
     QCOMPARE(retries.size(), 0);
     QCOMPARE(attempts.size(), 1);
+}
+
+void TuneScapeTests::testRecordingRedirects_data()
+{
+    QTest::addColumn<QString>("scenario");
+    for (const auto *name : {"http-http", "http-https", "https-https", "https-http", "chain", "loop"})
+        QTest::newRow(name) << QString(name);
+}
+
+void TuneScapeTests::testRecordingRedirects()
+{
+    QFETCH(QString, scenario);
+    const bool usesTls = scenario.contains("https") || scenario == "chain";
+    const auto originalTls = QSslConfiguration::defaultConfiguration();
+    const auto restoreTls = qScopeGuard([originalTls] { QSslConfiguration::setDefaultConfiguration(originalTls); });
+    TestHttpServer http;
+    QVERIFY(http.listen());
+    auto tlsTransport = std::make_unique<QSslServer>();
+    if (usesTls) {
+        if (!QSslSocket::supportsSsl())
+            QSKIP("No SSL backend for loopback TLS");
+        const auto serverTls = loopbackTlsConfiguration();
+        QVERIFY(!serverTls.localCertificate().isNull());
+        QVERIFY(!serverTls.privateKey().isNull());
+        tlsTransport->setSslConfiguration(serverTls);
+        // Trust only the loopback fixture in this test; TLS and hostname checks stay on.
+        auto trust = originalTls;
+        trust.setCaCertificates({serverTls.localCertificate()});
+        QSslConfiguration::setDefaultConfiguration(trust);
+    }
+    TestHttpServer https(std::move(tlsTransport));
+    if (usesTls) QVERIFY(https.listen());
+    const auto redirect = [](QTcpSocket *client, const QUrl &target) {
+        client->write("HTTP/1.1 302 Found\r\nConnection: close\r\nContent-Length: 0\r\nLocation: "
+                      + target.toEncoded() + "\r\n\r\n");
+        client->disconnectFromHost();
+    };
+    const QByteArray audio("controlled audio payload");
+    const bool targetTls = scenario.endsWith("-https") || scenario == "chain";
+    const auto terminal = targetTls ? https.url("/audio") : http.url("/audio");
+    QList<QByteArray> received;
+    const auto onRequest = [&](QTcpSocket *client, const QByteArray &path) {
+        received.append(path);
+        if (path == "/start")
+            redirect(client, scenario == "chain" ? http.url("/hop") : scenario == "loop" ? http.url("/start") : terminal);
+        else if (path == "/hop")
+            redirect(client, https.url("/second"));
+        else if (path == "/second")
+            redirect(client, terminal);
+        else if (path == "/audio") {
+            QVERIFY(TestHttpServer::respond(client, audio, audio.size()));
+            client->disconnectFromHost();
+        } else QFAIL("Unexpected redirect target");
+    };
+    http.onRequest = onRequest;
+    https.onRequest = onRequest;
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    auto &log = NetworkErrorLog::instance();
+    log.initialize(directory.path());
+    const auto stopLog = qScopeGuard([&log] { log.shutdown(); });
+    StreamRecorder recorder;
+    QSignalSpy states(&recorder, &StreamRecorder::stateChanged);
+    QSignalSpy completed(&recorder, &StreamRecorder::recordingFinished);
+    QSignalSpy failed(&recorder, &StreamRecorder::recordingFailed);
+    recorder.startRecording(scenario.startsWith("https") ? https.url("/start") : http.url("/start"),
+                            "Redirect fixture", "MP3", directory.path());
+    QTRY_COMPARE(recorder.state(), StreamRecorder::State::Idle);
+    QTRY_COMPARE(http.activeConnections() + https.activeConnections(), 0);
+    using S = StreamRecorder::State;
+    QList<S> history;
+    for (const auto &entry : states) history.append(entry.first().value<S>());
+    if (scenario == "https-http" || scenario == "loop") {
+        QCOMPARE(history, QList<S>({S::Starting, S::Stopping, S::Idle}));
+        QCOMPARE(failed.size(), 1);
+        QCOMPARE(completed.size(), 0);
+        QCOMPARE(recorder.bytesWritten(), 0);
+        QVERIFY(!QFile::exists(recorder.filePath()));
+        QCOMPARE(received.count("/audio"), 0);
+        log.shutdown();
+        const auto logText = fileContents(directory.filePath("logs/network-errors.log"));
+        QVERIFY(logText.contains("StreamRecorder"));
+        if (scenario == "https-http") {
+            QVERIFY(failed.first().first().toString().contains("HTTPS to unencrypted HTTP"));
+            QVERIFY(logText.contains("InsecureRedirectError"));
+            QCOMPARE(http.requestCount(), 0);
+        } else {
+            QVERIFY(logText.contains("TooManyRedirectsError"));
+            QVERIFY(http.requestCount() >= 2 && http.requestCount() <= 51);
+        }
+    } else {
+        QCOMPARE(history, QList<S>({S::Starting, S::Recording, S::Stopping, S::Idle}));
+        QCOMPARE(failed.size(), 0);
+        QCOMPARE(completed.size(), 1);
+        QCOMPARE(recorder.bytesWritten(), audio.size());
+        QCOMPARE(fileContents(recorder.filePath()), audio);
+        QCOMPARE(QFileInfo(recorder.filePath()).suffix(), QString("mp3"));
+        QCOMPARE(received.count("/audio"), 1);
+        QCOMPARE(received.size(), scenario == "chain" ? 4 : 2);
+    }
 }
 
 void TuneScapeTests::testMetadataRetryPartialPage_data()

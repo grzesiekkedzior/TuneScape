@@ -36,6 +36,7 @@ signals:
     void themeChanged(Theme::Type theme);
 
 private:
+    bool applyTheme(Type theme, bool persist);
     QString themePath(Type theme) const;
     QString loadStyleSheet(const QString &path) const;
 

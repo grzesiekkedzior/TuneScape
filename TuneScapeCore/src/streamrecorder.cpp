@@ -132,6 +132,7 @@ void StreamRecorder::startRecording(const QUrl &url, const QString &stationName,
 
     QNetworkRequest request(url);
     request.setHeader(QNetworkRequest::UserAgentHeader, AppVersion::userAgent());
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     request.setTransferTimeout(TransferTimeoutMs);
     m_networkElapsed.start();
     auto *reply = m_manager.get(request);
@@ -199,6 +200,9 @@ void StreamRecorder::handleFinished(QNetworkReply *reply)
     if (status >= 400)
         finishRecording(tr("The recording server returned HTTP %1 (%2).")
                             .arg(status).arg(reply->attribute(QNetworkRequest::HttpReasonPhraseAttribute).toString()));
+    else if (reply->error() == QNetworkReply::InsecureRedirectError)
+        finishRecording(tr("The recording server redirected from HTTPS to unencrypted HTTP. "
+                           "Use an HTTPS stream URL that does not redirect to HTTP."));
     else if (reply->error() != QNetworkReply::NoError)
         finishRecording(tr("The recording connection failed: %1").arg(reply->errorString()));
     else if (!isSuccessfulHttpResponse(reply))
@@ -229,6 +233,10 @@ void StreamRecorder::finishRecording(QString error)
         m_file.close();
         if (m_file.error() != QFileDevice::NoError && error.isEmpty())
             error = tr("Cannot close recording file %1: %2").arg(m_filePath, m_file.errorString());
+        // NewOnly reserved this path for us. Keep any partial audio, but do
+        // not leave an empty recording when the transfer failed before audio.
+        if (!error.isEmpty() && m_bytesWritten == 0 && m_file.size() == 0 && !m_file.remove())
+            error += tr(" Could not remove the empty recording file.");
     }
 
     if (error.isEmpty())
