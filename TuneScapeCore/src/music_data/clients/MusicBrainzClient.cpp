@@ -86,7 +86,7 @@ QPair<QString, QString> MusicBrainzClient::titleVersion(const QString &title)
 {
     // Only a terminal, explicitly labelled version is separated; never remove arbitrary parentheses.
     static const QRegularExpression suffix(
-        "\\s+[\\(\\[]([^\\)\\]]*\\b(?:live|remix|mix|edit|acoustic|demo|instrumental|karaoke|remaster(?:ed)?|extended|version)\\b[^\\)\\]]*)[\\)\\]]$",
+        "\\s+[\\(\\[]([^\\)\\]]*\\b(?:live|remix|mix|edit|acoustic|demo|instrumental|karaoke|remaster(?:ed)?|extended|cover|re-?record(?:ed|ing)|version)\\b[^\\)\\]]*)[\\)\\]]$",
         QRegularExpression::CaseInsensitiveOption);
     const auto match = suffix.match(title);
     return match.hasMatch() ? qMakePair(title.left(match.capturedStart()).trimmed(), match.captured(1))
@@ -160,7 +160,8 @@ void MusicBrainzClient::searchRecordingPage(const QString &query, int offset, qu
     // Align the indexed search with existing local exclusions; keep explicit live/version queries intact.
     search += " AND NOT video:true";
     const auto hint = comparableText(titleVersion(data.title).second);
-    if (hint.isEmpty() || hint.contains("remaster")) search += " AND NOT comment:live";
+    static const QRegularExpression liveMarker(R"(\blive\b)");
+    if (hint.isEmpty() || (hint.contains("remaster") && !liveMarker.match(hint).hasMatch())) search += " AND NOT comment:live";
     QList<QPair<QString, QString>> parameters{{"query", search}, {"fmt", "json"}, {"limit", "5"}};
     if (offset > 0) parameters.append({"offset", QString::number(offset)});
     const auto url = JsonRequestQueue::withQuery(m_base.resolved(QUrl("recording")), parameters);

@@ -38,7 +38,9 @@ private:
     void handleSavedGroup(quint64 token, const QJsonObject &json, int status, const QString &error);
     void collectAlbums(const QMap<QString,QJsonObject> &recordings);
     bool applySavedAlbum();
-    void startGroupCover();
+    bool selectRepresentative(const QMap<QString,QJsonObject> &recordings, bool partial, const QString &artistId = {});
+    void startGroupCover(const QString &fallback = {}, const QString &artistId = {});
+    bool tryCoverFallback(quint64 token, int status);
     MusicBrainzClient *m_musicBrainzClient;
     CoverArtClient *m_coverArtClient;
     ExternalLinksClient *m_externalLinksClient;
@@ -49,6 +51,7 @@ private:
     QString m_recording;
     QString m_searchQuery;
     QJsonArray m_searchRows;
+    QMap<QString,QJsonObject> m_searchCandidates;
     QTimer m_searchDeadline;
     QElapsedTimer m_searchClock;
     int m_searchPages = 0;
@@ -59,6 +62,7 @@ private:
     int m_searchBudgetMs;
     AlbumChoiceStore m_choices;
     QString m_savedAlbum;
+    QString m_coverFallback;
     QJsonObject m_savedGroup;
     QCache<QString,bool> m_missingGroups{128};
     QueryData m_query;

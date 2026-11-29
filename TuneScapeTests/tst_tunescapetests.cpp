@@ -384,6 +384,8 @@ private slots:
     void testBottomBarScaling();
     void testAlbumSelectionPolicy_data();
     void testAlbumSelectionPolicy();
+    void testRepresentativeAlbumMatrix_data();
+    void testRepresentativeAlbumMatrix();
     void testThemeLoading_data();
     void testThemeLoading();
     void testThemeButtonStates_data();
@@ -4965,7 +4967,7 @@ void TuneScapeTests::testAlbumSelectionPolicy()
         QTRY_COMPARE(latest.coverState,C::AmbiguousRelease);QCOMPARE(lookups,1);QCOMPARE(covers,0);QVERIFY(latest.album.isEmpty());
     }else{
         QTRY_COMPARE(latest.coverState,scenario=="cover-missing"?C::Unavailable:C::Available);
-        QCOMPARE(latest.metadataState,shared?M::Ambiguous:M::Matched);QCOMPARE(latest.album,album);QCOMPARE(ui.album->text(),album);
+        QCOMPARE(latest.metadataState,M::Matched);QCOMPARE(latest.album,album);QCOMPARE(ui.album->text(),album);
         QCOMPARE(lookups,shared?0:1);QCOMPARE(covers,1);
         if(shared||multiRelease||scenario=="remaster"){QCOMPARE(latest.releaseGroupId,groupId);QVERIFY(latest.releaseId.isEmpty());QVERIFY(latest.releaseDate.isEmpty());}
         if(shared){QVERIFY(latest.recordingId.isEmpty());QVERIFY(ui.description->toPlainText().contains("version is unknown"));}
@@ -4979,6 +4981,220 @@ void TuneScapeTests::testAlbumSelectionPolicy()
     }
     for(int i=1;i<starts.size();++i)QVERIFY(starts[i]-starts[i-1]>=900);
     resolver->cancel();QVERIFY(ui.title->text().isEmpty());QTRY_COMPARE(http.activeConnections(),0);
+}
+
+void TuneScapeTests::testRepresentativeAlbumMatrix_data()
+{
+    QTest::addColumn<QString>("artist");
+    QTest::addColumn<QString>("title");
+    QTest::addColumn<QString>("album");
+    const auto row = [](const char *tag, const QString &artist, const QString &title, const QString &album) {
+        QTest::newRow(tag) << artist << title << album;
+    };
+    row("krawczyk", QStringLiteral("Krzysztof Krawczyk"), QStringLiteral("Bo jesteś ty"), QStringLiteral("...bo marzę i śnię"));
+    row("queen", "Queen", "Bohemian Rhapsody", "A Night at the Opera");
+    row("umbrella", "Rihanna", "Umbrella", "Good Girl Gone Bad");
+    row("diamonds", "Rihanna", "Diamonds", "Unapologetic");
+    row("dont-stop", "Rihanna", "Don't Stop the Music", "Good Girl Gone Bad");
+    row("billie-jean", "Michael Jackson", "Billie Jean", "Thriller");
+    row("madonna", "Madonna", "Like a Prayer", "Like a Prayer");
+    row("save-tonight", "Eagle-Eye Cherry", "Save Tonight", "Desireless");
+    row("usher", "Usher feat. Pitbull", "DJ Got Us Fallin' in Love", "Versus");
+    row("joe-mcbride-controlled", "Joe McBride", "Lake O' the Pines", "Controlled album");
+    for (const auto *tag : {"single", "compilation", "soundtrack", "official-vs-bootleg", "no-cover", "fallback-404",
+                           "cover-500", "homonyms", "tie", "partial-safe", "partial-uncertain", "no-match",
+                           "length-corroboration", "manual-representative"})
+        row(tag, QStringLiteral("Łąki & Północ"), "Compass", "Controlled album");
+    for (const auto *label : {"Live", "Club Remix", "Acoustic", "Cover", "Instrumental", "Radio Edit",
+                             "Extended Mix", "Re-recording", "2011 Remaster"})
+        row(label, "Ada feat. Bea & Cy", QString("Compass (%1)").arg(label), "Controlled album");
+    row("conflicting-live", "Ada feat. Bea & Cy", "Compass (Live)", "Controlled album");
+}
+
+void TuneScapeTests::testRepresentativeAlbumMatrix()
+{
+    QFETCH(QString, artist);
+    QFETCH(QString, title);
+    QFETCH(QString, album);
+    const QString scenario = QTest::currentDataTag();
+    TestHttpServer http;
+    QVERIFY(http.listen());
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    using music_data::MusicBrainzClient;
+    using music_data::Track;
+    const bool partial = scenario.startsWith("partial-");
+    auto resolver = std::make_unique<music_data::ResolverService>(
+        new MusicBrainzClient(nullptr, http.url("/mb/"), 1800, {partial ? 3 : 1, 6500, 5, 5}),
+        new music_data::CoverArtClient(nullptr, http.url("/cover/"), 1800),
+        new music_data::ExternalLinksClient, nullptr, 10000, dir.filePath("choices.json"));
+    const auto id = [](int n) { return QString("40000000-0000-4000-8000-%1").arg(n, 12, 10, QChar('0')); };
+    const auto displayArtist = artist.section(" feat. ", 0, 0);
+    const auto credit = [&](const QString &name, int n, const QString &join = {}) {
+        return QJsonObject{{"name",name},{"artist",QJsonObject{{"id",id(n)},{"name",name}}},{"joinphrase",join}};
+    };
+    QJsonArray artistCredits{credit(displayArtist, 1)};
+    if (scenario == "usher" || scenario == "umbrella") {
+        artistCredits[0] = credit(displayArtist, 1, " feat. ");
+        artistCredits.append(credit(scenario == "usher" ? "Pitbull" : "JAY-Z", 2));
+    } else if (artist.startsWith("Ada ")) {
+        artistCredits = {credit("Ada", 1, " featuring "), credit("Bea", 2, " & "), credit("Cy", 3)};
+    }
+    // Fixture inputs must be byte-identical when replayed against the old resolver.
+    const auto suffix = title.lastIndexOf(" (");
+    const auto song = suffix < 0 ? title : title.left(suffix);
+    const auto version = suffix < 0 ? QString() : title.mid(suffix + 2, title.size() - suffix - 3);
+    const auto release = [&](int groupNo, int editionNo, const QString &name, const QString &primary,
+                             const QJsonArray &secondary, const QString &status, bool various = false) {
+        return QJsonObject{{"id",id(editionNo)},{"title",name},{"status",status},{"date",groupNo == 10 ? "2002" : "1999"},
+            {"artist-credit",QJsonArray{credit(various ? "Various Artists" : displayArtist,various ? 9 : 1)}},
+            {"release-group",QJsonObject{{"id",id(groupNo)},{"title",name},{"primary-type",primary},
+                {"secondary-types",secondary},{"first-release-date",groupNo == 10 ? "2002" : "1999"}}}};
+    };
+    const auto type = scenario == "single" || scenario == "usher" ? (scenario == "single" ? "Single" : "EP") : "Album";
+    const QJsonArray secondary = scenario == "compilation" ? QJsonArray{"Compilation"}
+        : scenario == "soundtrack" ? QJsonArray{"Soundtrack"} : scenario == "Live" ? QJsonArray{"Live"}
+        : scenario == "Club Remix" ? QJsonArray{"Remix"} : QJsonArray{};
+    const auto albumEdition = release(10, 20, album, type, secondary, "Official");
+    const auto alternative = release(11, 21, "Earlier alternative",
+        scenario == "tie" || scenario == "official-vs-bootleg" ? "Album" : "Single",
+        scenario == "tie" || scenario == "official-vs-bootleg" ? QJsonArray{} : QJsonArray{"Compilation"},
+        scenario == "official-vs-bootleg" ? "Bootleg" : "Official",
+        scenario != "tie" && scenario != "official-vs-bootleg");
+    const auto make = [&](int n, const QJsonObject &edition, const QString &label) {
+        return QJsonObject{{"id",id(n)},{"title",song},{"length",192000+n},{"artist-credit",artistCredits},
+                           {"disambiguation",label},{"releases",QJsonArray{edition}}};
+    };
+    const auto label = scenario == "2011 Remaster" ? QString() : version;
+    auto a = make(30, albumEdition, label);
+    auto b = make(31, albumEdition, label);
+    auto c = make(32, alternative, label);
+    auto nearby = make(34, release(12,24,"Soundtrack","Album",QJsonArray{"Soundtrack"},"Official"),label);
+    if (scenario == "length-corroboration") {
+        a["length"] = 191613;
+        b = make(31, alternative, label);
+        b["length"] = 192000;
+        c = make(32, release(13,25,"Other studio album","Album",{},"Official"), label);
+        c["length"] = 206226;
+        nearby["length"] = 190400;
+    }
+    if (scenario == "conflicting-live") {
+        a["disambiguation"] = "Live in Paris";
+        b["disambiguation"] = "Live in Warsaw";
+    }
+    if (scenario == "homonyms") b["artist-credit"] = QJsonArray{credit(displayArtist, 8)};
+    if (scenario == "no-match") a["artist-credit"] = QJsonArray{credit("Not the artist", 9)};
+    auto wrong = make(33, albumEdition, label.isEmpty() ? QString("Live") : QString("Different version"));
+    if (scenario == "no-match") wrong["title"] = "Not the song";
+    const bool one = scenario == "single" || scenario == "compilation" || scenario == "soundtrack"
+        || scenario == "official-vs-bootleg" || scenario == "tie" || (!version.isEmpty() && scenario != "conflicting-live");
+    if (one) a["releases"] = scenario == "official-vs-bootleg" || scenario == "tie"
+        ? QJsonArray{alternative,albumEdition} : QJsonArray{albumEdition,
+            release(10,22,album,type,secondary,"Official")};
+    auto rows = scenario == "no-match" ? QJsonArray{a,wrong} : one ? QJsonArray{a,wrong}
+        : scenario == "partial-uncertain" ? QJsonArray{a,c,wrong,wrong,wrong}
+        : scenario == "partial-safe" ? QJsonArray{a,b,wrong,wrong,wrong}
+        : scenario == "conflicting-live" ? QJsonArray{a,b}
+        : scenario == "length-corroboration" ? QJsonArray{a,b,c,nearby,wrong}
+        : QJsonArray{a,b,c,wrong};
+
+    int mb = 0, art = 0, failures = 0, accepted = 0;
+    QStringList artPaths;
+    bool settled = false;
+    QJsonObject result;
+    Track track;
+    connect(resolver.get(), &music_data::ResolverService::diagnostic, this, [&](auto, const auto &event) {
+        if (event["phase"] == "search-decision" && event.contains("accepted")) accepted = event["accepted"].toInt();
+        if (event["phase"] == "result") {
+            result = event;
+            settled = event["stage"] == "idle";
+        }
+    });
+    connect(resolver.get(), &music_data::ResolverService::trackReady, this, [&](const auto &found) { track = found; });
+    http.onRequest = [&](QTcpSocket *socket, const QByteArray &target) {
+        const auto url = QUrl::fromEncoded(target);
+        const auto path = url.path();
+        QJsonObject data;
+        QByteArray status = "200 OK";
+        if (path == "/mb/recording") {
+            ++mb;
+            const int offset = QUrlQuery(url).queryItemValue("offset").toInt();
+            if (partial && offset > 0) status = "503 Unavailable";
+            else data = {{"recordings",rows},{"count",partial ? 6 : rows.size()},{"offset",0}};
+        } else if (path == "/mb/recording/" + id(30)) {
+            ++mb;
+            data = a;
+        } else if (path.startsWith("/mb/artist/")) {
+            ++mb;
+        } else if (path == "/mb/release-group/" + id(11) && scenario == "manual-representative") {
+            ++mb;
+            data = alternative["release-group"].toObject();
+        } else if (path.startsWith("/release-group/") || path.startsWith("/cover/")) {
+            ++art;
+            artPaths.append(path);
+            if (scenario == "cover-500") status = "500 Failed";
+            else if (scenario == "no-cover" || (scenario == "fallback-404" && art == 1)) status = "404 Missing";
+            else data = {{"images",QJsonArray{QJsonObject{{"front",true},{"image",http.url("/controlled.png").toString()}}}}};
+        } else {
+            QFAIL(qPrintable("Unexpected request: " + path));
+        }
+        if (status.startsWith('5')) ++failures;
+        const auto bytes = jsonBytes(data);
+        QVERIFY(http.respond(socket,bytes,bytes.size(),status,"application/json"));
+        socket->disconnectFromHost();
+    };
+    QElapsedTimer clock;
+    clock.start();
+    resolver->resolveTrack(artist + " - " + title);
+    QTRY_VERIFY_WITH_TIMEOUT(settled, 9500);
+    const auto expectedAlbum = (scenario == "homonyms" || scenario == "tie" || scenario == "partial-uncertain"
+        || scenario == "no-match" || scenario == "conflicting-live") ? QString() : album;
+    qInfo().noquote() << "ALBUM-MATRIX" << QString::fromUtf8(jsonBytes({
+        {"case",scenario},{"artist",track.artist},{"title",track.title},{"accepted",accepted},
+        {"group",track.releaseGroupId},{"album",track.album},{"state",result["state"]},{"match",result["albumMatch"]},
+        {"cover",!track.coverUrl.isEmpty()},{"mb",mb},{"caa",art},{"ms",clock.elapsed()},{"serverErrors",failures},
+        {"expectedAlbum",expectedAlbum}}));
+    if (qEnvironmentVariableIntValue("TUNESCAPE_STAGE7D3_BASELINE") == 1) return; // Same fixture, archived resolver.
+    QCOMPARE(track.album, expectedAlbum);
+    if (expectedAlbum.isEmpty()) {
+        QCOMPARE(art, 0);
+        QVERIFY(track.releaseGroupId.isEmpty());
+        if (scenario == "partial-uncertain") {
+            QCOMPARE(track.metadataState,Track::MetadataState::RequestError);
+            QCOMPARE(track.albumCandidates.size(), 2);
+        }
+    } else {
+        QCOMPARE(result["albumMatch"].toString(),QString("representative"));
+        QCOMPARE(track.releaseGroupId,id(10));
+        QVERIFY(track.releaseId.isEmpty());
+        QCOMPARE(artPaths.first(),"/release-group/" + id(10));
+        QCOMPARE(!track.coverUrl.isEmpty(), scenario != "no-cover" && scenario != "cover-500");
+        QCOMPARE(artPaths.size(), scenario == "no-cover" || scenario == "fallback-404" ? 2 : 1);
+        if (artPaths.size() == 2) QCOMPARE(artPaths.last(),"/cover/" + id(20));
+        if (!one) QVERIFY(track.recordingId.isEmpty());
+    }
+    if (partial) {
+        QCOMPARE(mb,4);
+        QCOMPARE(failures,3);
+    } else {
+        QCOMPARE(mb, one ? 3 : scenario == "no-match" ? 2 : 1);
+    }
+    QTRY_COMPARE(http.activeConnections(),0);
+    if (scenario == "manual-representative") {
+        // A saved compatible choice beats even a strongly ranked representative.
+        const auto token = resolver->token();
+        settled = false;
+        QVERIFY(resolver->chooseAlbum(id(11),token).isEmpty());
+        QTRY_VERIFY_WITH_TIMEOUT(settled, 6000);
+        QCOMPARE(track.albumOrigin,Track::AlbumOrigin::User);
+        QCOMPARE(track.releaseGroupId,id(11));
+        QCOMPARE(track.album,QString("Earlier alternative"));
+        QVERIFY(track.recordingId.isEmpty());
+        const music_data::AlbumChoiceStore store(dir.filePath("choices.json"));
+        QCOMPARE(store.choice(MusicBrainzClient::extractData(artist+" - "+title)),id(11));
+        QCOMPARE(store.choice(MusicBrainzClient::extractData(artist+" - "+title+" (Live)")),QString());
+        QVERIFY(!resolver->chooseAlbum(id(10),token).isEmpty());
+    }
 }
 
 void TuneScapeTests::testMusicBrainz905Rock_data()
@@ -5240,11 +5456,11 @@ void TuneScapeTests::testAlbumChoiceWorkflow()
         QTRY_COMPARE(latest.metadataState,M::RequestError);QVERIFY(latest.albumCandidates.isEmpty());QVERIFY(action->isHidden());
     }else{
         if(scenario=="deleted-single")QTRY_COMPARE_WITH_TIMEOUT(latest.coverState,C::NoRelease,6000);
-        else QTRY_VERIFY_WITH_TIMEOUT(latest.metadataState==M::Ambiguous,6000);
+        else QTRY_VERIFY_WITH_TIMEOUT(latest.metadataState==(scenario=="shared"?M::Matched:M::Ambiguous),6000);
         if(scenario=="shared"){
-            QTRY_COMPARE(latest.albumOrigin,O::Shared);QTRY_COMPARE(latest.coverState,C::Available);
+            QTRY_COMPARE(latest.albumOrigin,O::Automatic);QTRY_COMPARE(latest.coverState,C::Available);
             QCOMPARE(latest.album,QString("Controlled album A"));QVERIFY(latest.recordingId.isEmpty());QVERIFY(latest.releaseId.isEmpty());QVERIFY(latest.releaseDate.isEmpty());
-            QVERIFY(ui.description->toPlainText().contains("shared by compatible"));QVERIFY(action->isHidden());
+            QVERIFY(ui.description->toPlainText().contains("Representative album"));QVERIFY(action->isHidden());
         }else if(scenario=="none"){
             QVERIFY(latest.albumCandidates.isEmpty());QVERIFY(action->isHidden());
         }else if(deleted||scenario=="unrelated"){
@@ -5565,7 +5781,7 @@ void TuneScapeTests::testNormanMetadata()
     music_data::Track latest;bool settled=false;QStringList publishedAlbums;
     connect(resolver.get(),&music_data::ResolverService::trackReady,this,[&](const auto &track){latest=track;publishedAlbums.append(ui.album->text());});
     connect(resolver.get(),&music_data::ResolverService::diagnostic,this,[&](auto,const auto &event){if(event["phase"]=="result")settled=event["stage"]=="idle";});
-    QPointer<QTcpSocket> heldCover,heldLinks;int searches=0,covers=0;bool linksFinished=false;
+    QPointer<QTcpSocket> heldCover,heldLinks;int searches=0,covers=0,fallbacks=0;bool linksFinished=false;
     connect(resolver->findChild<music_data::ExternalLinksClient *>(),&music_data::ExternalLinksClient::linksReady,this,[&]{linksFinished=true;});
     http.onRequest=[&](QTcpSocket *socket,const QByteArray &target){
         const auto path=QUrl::fromEncoded(target).path();QJsonObject json;QByteArray status="200 OK";
@@ -5590,6 +5806,11 @@ void TuneScapeTests::testNormanMetadata()
             json=cover;auto pictures=json["images"].toArray();
             for(int i=0;i<pictures.size();++i){auto picture=pictures[i].toObject();picture["image"]=http.url("/image.png").toString();picture["thumbnails"]=QJsonObject{{"250",http.url("/image.png").toString()}};pictures[i]=picture;}
             json["images"]=pictures;
+        }else if(path.startsWith("/cover/")){
+            QCOMPARE(scenario,QString("missing-cover"));
+            QCOMPARE(path,QString("/cover/bbf39dcc-6815-4996-b7d4-b7f66eb642f7"));
+            ++fallbacks;
+            status="404 Missing";
         }else if(path=="/image.png"){
             const auto bytes=imageFixture({160,80},Qt::blue);http.respond(socket,bytes,bytes.size(),scenario=="image-error"?"500 Broken":"200 OK","image/png");socket->disconnectFromHost();return;
         }else{QFAIL(qPrintable("Unexpected fixture URL: "+path));}
@@ -5608,7 +5829,7 @@ void TuneScapeTests::testNormanMetadata()
             for(auto *socket:{heldCover.data(),heldLinks.data()}){http.respond(socket,error,error.size(),"503 Unavailable","application/json");socket->disconnectFromHost();}
         }
         QTRY_VERIFY(settled);QTRY_VERIFY(linksFinished);QCOMPARE(ui.album->text(),album);QCOMPARE(latest.album,album);QCOMPARE(latest.metadataState,M::Matched);
-        if(scenario=="missing-cover")QCOMPARE(latest.coverState,C::Unavailable);
+        if(scenario=="missing-cover"){QCOMPARE(latest.coverState,C::Unavailable);QCOMPARE(fallbacks,1);}
         else if(scenario=="caa-503"||scenario=="pending")QCOMPARE(latest.coverState,C::RequestError);
         else if(scenario=="image-error"){QTRY_VERIFY(ui.description->toPlainText().contains("could not be downloaded"));QCOMPARE(ui.album->text(),album);}
         else QTRY_COMPARE(ui.cover->pixmap().toImage().pixelColor(0,0),QColor(Qt::blue));

@@ -22,6 +22,8 @@ $env:PATH = "$cc;$qt/bin;$env:SystemRoot/System32;$env:SystemRoot"
 $env:QT_QPA_PLATFORM = 'offscreen'
 $env:TUNESCAPE_REQUIRE_WEBP = '1'
 & "$repo/tools/windows/build.ps1" -QtRoot $qt -CompilerBin $cc -BuildDirectory $build -CMake $cmake -Ninja $ninja
+# The local EC certificate fixture needs the toolchain's OpenSSL runtime for QSslServer.
+$env:PATH = "$(Join-Path (Split-Path $cc) 'opt/bin');$env:PATH"
 $p = Start-Process "$build/qmake/TuneScapeTests/release/TuneScapeTests.exe" -WorkingDirectory $build -WindowStyle Hidden -PassThru -ArgumentList '-o','tests.txt,txt'
 $p.WaitForExit()
 if ($p.ExitCode) { throw 'QtTest failed' }
@@ -29,7 +31,7 @@ if ($p.ExitCode) { throw 'QtTest failed' }
 if ($LASTEXITCODE) { throw 'CTest failed' }
 ```
 
-Ninja and CMake must be installed. An explicitly selected `-DiagnosticGcc13` build with GCC 13.1 is available for local diagnostics when GCC 15.1 is unavailable; it does not qualify for Windows distribution. If diagnosing a kit without Qt Image Formats, leave `TUNESCAPE_REQUIRE_WEBP` unset. Default tests use local HTTP and temporary data. Existing backend-dependent tests remain opt-in through `TUNESCAPE_TEST_MEDIA=1`; enable them on a machine with functioning audio. CI runs the default suite without an audio-device requirement. Public streams require separate explicit URLs and are not part of CI.
+Ninja and CMake must be installed. An explicitly selected `-DiagnosticGcc13` build with GCC 13.1 is available for local diagnostics when GCC 15.1 is unavailable; it does not qualify for Windows distribution. If diagnosing a kit without Qt Image Formats, leave `TUNESCAPE_REQUIRE_WEBP` unset. Default tests use local HTTP and temporary data. For the local TLS server test, use the existing `libssl-3-x64.dll` and `libcrypto-3-x64.dll` from the official toolchain's `opt/bin` on the test process PATH only. Do not copy them to staging: the deployed application uses Schannel. Existing backend-dependent tests remain opt-in through `TUNESCAPE_TEST_MEDIA=1`; enable them on a machine with functioning audio. CI runs the default suite without an audio-device requirement. Public streams require separate explicit URLs and are not part of CI.
 
 Deployment:
 

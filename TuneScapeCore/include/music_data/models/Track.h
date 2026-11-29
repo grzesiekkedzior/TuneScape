@@ -20,7 +20,8 @@ struct Track
 {
     enum class MetadataState { Searching, Matched, NoMatch, Ambiguous, RequestError, NoResults, Incomplete };
     enum class CoverState { None, Pending, Available, NoRelease, AmbiguousRelease, Unavailable, RequestError };
-    enum class AlbumOrigin { None, Automatic, Shared, User };
+    enum class AlbumOrigin { None, Automatic, User };
+    enum class AlbumMatch { None, Exact, Representative, Ambiguous };
     QString artist;
     QString title;
     QString album;
@@ -38,6 +39,7 @@ struct Track
     int coverHttpStatus = 0;
     QList<AlbumCandidate> albumCandidates;
     AlbumOrigin albumOrigin = AlbumOrigin::None;
+    AlbumMatch albumMatch = AlbumMatch::None;
     bool candidatesLoading = false;
     bool savedAlbumChoice = false;
     QString choiceError;

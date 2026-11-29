@@ -8,6 +8,9 @@
 #include <QSet>
 #include <QUuid>
 #include <algorithm>
+#include <limits>
+#include <tuple>
+#include <utility>
 
 using namespace music_data;
 namespace {
@@ -22,6 +25,30 @@ QString artist(const QJsonObject &json)
         name += object["name"].toString(object["artist"].toObject()["name"].toString()) + object["joinphrase"].toString();
     }
     return name.trimmed();
+}
+
+enum VersionFlag { Live = 1, Mix = 2, Edit = 4, Acoustic = 8, Demo = 16, Instrumental = 32,
+                   Karaoke = 64, Extended = 128, Rerecorded = 256, Cover = 512 };
+int versionFlags(const QString &text)
+{
+    static const QList<QPair<int,QRegularExpression>> markers {
+        {Live, QRegularExpression(R"(\blive\b)")}, {Mix, QRegularExpression(R"(\b(?:re)?mix\b)")},
+        {Edit, QRegularExpression(R"(\bedit\b)")}, {Acoustic, QRegularExpression(R"(\bacoustic\b)")},
+        {Demo, QRegularExpression(R"(\bdemo\b)")}, {Instrumental, QRegularExpression(R"(\binstrumental\b)")},
+        {Karaoke, QRegularExpression(R"(\bkaraoke\b)")}, {Extended, QRegularExpression(R"(\bextended\b)")},
+        {Rerecorded, QRegularExpression(R"(\bre[ -]?record(?:ed|ing)\b)")},
+        {Cover, QRegularExpression(R"(\bcover\b)")}
+    };
+    int flags = 0;
+    for (const auto &marker : markers)
+        if (marker.second.match(text).hasMatch()) flags |= marker.first;
+    return flags;
+}
+
+QString recordingVersion(const QJsonObject &recording)
+{
+    return key(MusicBrainzClient::titleVersion(recording["title"].toString()).second + ' '
+               + recording["disambiguation"].toString());
 }
 
 QString rejectionReason(const QueryData &query, const QJsonObject &recording)
@@ -39,12 +66,17 @@ QString rejectionReason(const QueryData &query, const QJsonObject &recording)
     if(wantedTitle!=foundTitle&&!film.match(wanted.first).hasMatch()&&source.hasMatch())
         foundTitle=MusicBrainzClient::comparableTitle(found.first.left(source.capturedStart()));
     if (wantedTitle != foundTitle) return "title";
-    const auto version = key(found.second + ' ' + recording["disambiguation"].toString());
-    static const QRegularExpression distinct("\\b(live|remix|mix|edit|acoustic|demo|instrumental|karaoke|extended|re-recorded|rerecorded)\\b");
-    const auto hint = key(wanted.second);
+    const auto version = recordingVersion(recording);
+    auto hint = key(wanted.second);
     // Mastering changes do not establish a separate recording in MusicBrainz.
-    if (hint.isEmpty() || hint.contains("remaster"))
-        return !distinct.match(version).hasMatch() && (found.second.isEmpty() || key(found.second).contains("remaster")) ? QString() : QString("version");
+    static const QRegularExpression mastering(R"(\b(?:\d{4}\s+)?remaster(?:ed)?(?:\s+\d{4})?\b)");
+    if (mastering.match(hint).hasMatch() && !versionFlags(hint)) hint.clear();
+    else hint.remove(mastering);
+    hint = hint.simplified();
+    if (hint.isEmpty())
+        return versionFlags(version) == 0 && (found.second.isEmpty() || key(found.second).contains("remaster"))
+            ? QString() : QString("version");
+    if ((versionFlags(version) & ~versionFlags(hint)) != 0) return "version";
     const auto words = hint.split(QRegularExpression("[^\\p{L}\\p{N}]+"), Qt::SkipEmptyParts);
     for (const auto &word : words)
         if (!QRegularExpression("\\b" + QRegularExpression::escape(word) + "\\b").match(version).hasMatch()) return "version";
@@ -52,31 +84,108 @@ QString rejectionReason(const QueryData &query, const QJsonObject &recording)
 }
 bool matchingRecording(const QueryData &query, const QJsonObject &recording) { return rejectionReason(query, recording).isEmpty(); }
 
-QMap<QString, QJsonObject> albumGroups(const QJsonArray &releases, const QueryData &query)
+QJsonArray albumReleases(const QJsonObject &recording)
 {
-    QMap<QString, QJsonObject> all, albums;
-    const auto hint = key(MusicBrainzClient::titleVersion(query.title).second);
-    for (const auto &value : releases) {
-        const auto release = value.toObject();
-        const auto group = release["release-group"].toObject();
+    QMap<QString, QJsonObject> root;
+    for (const auto &value : recording["release-groups"].toArray()) {
+        const auto group = value.toObject();
         const auto id = group["id"].toString();
-        if (!mbid(id)) continue;
-        all.insert(id, group);
-        if (group["primary-type"].toString() != "Album") continue;
-        const auto status = release["status"].toString();
-        if (!status.isEmpty() && status != "Official") continue;
-        const auto creditedArtist = artist(release);
-        if (!creditedArtist.isEmpty() && !MusicBrainzClient::matchesArtist(query.artist,release["artist-credit"].toArray())) continue;
-        bool unsuitable = false;
-        for (const auto &type : group["secondary-types"].toArray()) {
-            const auto name = key(type.toString());
-            if (name == "compilation" || name == "dj-mix" || (name == "live" && !hint.contains("live"))
-                || (name == "remix" && !hint.contains("mix"))) unsuitable = true;
-        }
-        if (!unsuitable) albums.insert(id, group);
+        if (mbid(id)) root.insert(id, group);
     }
-    // A unique associated group remains useful even if its type is absent (older responses/singles).
-    return !albums.isEmpty() ? albums : all;
+    QJsonArray combined;
+    QSet<QString> nested;
+    for (const auto &value : recording["releases"].toArray()) {
+        auto release = value.toObject();
+        auto group = release["release-group"].toObject();
+        const auto id = group["id"].toString();
+        if (root.contains(id)) {
+            const auto supplement = root.value(id);
+            for (auto field = supplement.begin(); field != supplement.end(); ++field)
+                if (!group.contains(field.key()) || group.value(field.key()).isNull())
+                    group.insert(field.key(), field.value());
+            release.insert("release-group", group);
+        }
+        if (mbid(id)) nested.insert(id);
+        combined.append(release);
+    }
+    for (auto entry = root.begin(); entry != root.end(); ++entry)
+        if (!nested.contains(entry.key())) combined.append(QJsonObject{{"release-group", entry.value()}});
+    return combined;
+}
+
+bool albumVersionConflict(const QJsonObject &group, int hint)
+{
+    const auto types = group["secondary-types"].toArray();
+    return (types.contains("Live") && !(hint & Live))
+        || ((types.contains("Remix") || types.contains("DJ-mix")) && !(hint & Mix))
+        || (types.contains("Karaoke") && !(hint & Karaoke));
+}
+
+QStringList creditIds(const QJsonObject &recording)
+{
+    QStringList ids;
+    for (const auto &value : recording["artist-credit"].toArray()) {
+        const auto id = value.toObject()["artist"].toObject()["id"].toString();
+        if (!mbid(id)) return {};
+        ids.append(id);
+    }
+    return ids;
+}
+
+QString catalogDate(const QString &text)
+{
+    static const QRegularExpression shape(R"(^[1-9][0-9]{3}(?:-[0-9]{2}(?:-[0-9]{2})?)?$)");
+    return shape.match(text).hasMatch() ? text : QString();
+}
+
+struct RankedAlbum
+{
+    QString id, title, kind, date, fallback, fallbackDate;
+    int quality = std::numeric_limits<int>::min();
+    int official = 0, credit = 0, nearby = 0, score = 0;
+    QSet<QString> recordings;
+    QSet<int> durations;
+    bool strong() const {
+        return official == 1 && credit == 1
+            && (kind == "album" || kind == "version-album" || kind == "single-or-ep" || kind == "soundtrack");
+    }
+};
+
+QString albumKind(const QJsonObject &group)
+{
+    const auto types = group["secondary-types"].toArray();
+    const auto primary = group["primary-type"].toString();
+    static const QRegularExpression greatestHits(
+        QStringLiteral(R"(\b(?:greatest hits|best of|anthology|antologia|kompilacja|compilation)\b)"));
+    if (types.contains("Compilation") || greatestHits.match(key(group["title"].toString())).hasMatch())
+        return "compilation";
+    if (types.contains("Soundtrack")) return "soundtrack";
+    if (types.contains("Live") || types.contains("Remix") || types.contains("DJ-mix") || types.contains("Karaoke"))
+        return "version-album"; // Contradictory types have already been excluded.
+    if (primary == "Album") return "album";
+    if (primary == "Single" || primary == "EP") return "single-or-ep";
+    return "unknown-type";
+}
+
+int albumTypeScore(const QString &kind)
+{
+    if (kind == "album" || kind == "version-album") return 40;
+    if (kind == "single-or-ep") return 28;
+    if (kind == "soundtrack") return 21;
+    if (kind == "compilation") return 14;
+    return 10;
+}
+
+int albumCredit(const QJsonObject &release, const QJsonObject &group, const QueryData &query)
+{
+    const auto recordingLead = query.artist.split(QRegularExpression(
+        R"(\s+(?:feat\.?|ft\.?|featuring)\s+)", QRegularExpression::CaseInsensitiveOption)).first();
+    auto credits = group["artist-credit"].toArray();
+    if (credits.isEmpty()) credits = release["artist-credit"].toArray();
+    if (credits.isEmpty()) return 0;
+    // An album by the headline artist can include a track with featured guests.
+    return MusicBrainzClient::matchesArtist(query.artist, credits)
+        || MusicBrainzClient::matchesArtist(recordingLead, credits) ? 1 : -1;
 }
 QUrl artwork(const QJsonObject &json)
 {
@@ -127,6 +236,7 @@ ResolverService::ResolverService(MusicBrainzClient *mbc, CoverArtClient *cac, Ex
         m_track.metadataError = preference?tr("Saved album validation time budget exceeded"):tr("Metadata search time budget exceeded");
         const auto token = m_generation;
         trace(token, {{"phase", "search-decision"}, {"outcome", preference?"preference-time-budget":"time-budget"}, {"pages", m_searchPages}});
+        if (token == m_generation && !preference && selectRepresentative(m_searchCandidates, true)) return;
         if (token == m_generation) publish();
     });
     connect(mbc, &MusicBrainzClient::searchFinished, this, &ResolverService::handleSearchResult);
@@ -136,21 +246,31 @@ ResolverService::ResolverService(MusicBrainzClient *mbc, CoverArtClient *cac, Ex
     connect(elc, &ExternalLinksClient::linksReady, this, &ResolverService::handleLinksResult);
     connect(mbc, &MusicBrainzClient::requestFailed, this, [this](auto token, const auto &message) {
         if (token != m_generation || (m_stage != Stage::Search && m_stage != Stage::Lookup)) return;
+        const bool duringSearch = m_stage == Stage::Search;
         m_searchDeadline.stop();
         m_stage = Stage::Idle;
         m_track.metadataState = Track::MetadataState::RequestError;
         m_track.metadataError = message;
         trace(token, {{"phase", "search-decision"}, {"outcome", "transport-error"}, {"error", message}});
         if (token != m_generation) return;
+        if (duringSearch && (applySavedAlbum() || selectRepresentative(m_searchCandidates, true))) return;
         publish();
         if (token == m_generation) emit error(message);
     });
     connect(cac, &CoverArtClient::requestFailed, this, [this](auto token, int status, const auto &message) {
         if (token != m_generation || m_stage != Stage::Enrich || m_coverReady) return;
+        if (status == 404 && !m_coverFallback.isEmpty()) {
+            // CoverArtClient will also emit coverFinished for this same response.
+            // Decide there so it cannot be mistaken for the fallback response.
+            m_track.coverHttpStatus = status;
+            return;
+        }
         m_track.coverState = status == 404 ? Track::CoverState::Unavailable : Track::CoverState::RequestError;
         m_track.coverHttpStatus = status;
         m_track.coverError = message;
         m_coverReady = true;
+        trace(token, {{"phase","cover-decision"},{"outcome",status == 404 ? "missing" : "transport-error"},{"http",status}});
+        if (token != m_generation) return;
         checkReady();
     });
 }
@@ -168,11 +288,13 @@ void ResolverService::publish()
     const auto token=m_generation;
     static const QStringList states={"searching","matched","no-compatible-recording","ambiguous-recordings","api-unavailable","no-results","search-incomplete"};
     static const QStringList covers={"none","loading","available","no-album","ambiguous-albums","no-cover","cover-error"};
-    static const QStringList origins={"none","automatic","shared","user"};
+    static const QStringList origins={"none","automatic","user"};
+    static const QStringList albumMatches={"none","exact","representative","ambiguous"};
     static const QStringList stages={"idle","preference","search","lookup","enrich"};
     trace(token,{{"phase","result"},{"state",states.value(int(m_track.metadataState))},{"coverState",covers.value(int(m_track.coverState))},
         {"stage",stages.value(int(m_stage))},{"recordingId",m_track.recordingId},{"releaseId",m_track.releaseId},{"releaseGroupId",m_track.releaseGroupId},
-        {"albumOrigin",origins.value(int(m_track.albumOrigin))},{"candidateCount",m_track.albumCandidates.size()},
+        {"albumOrigin",origins.value(int(m_track.albumOrigin))},{"albumMatch",albumMatches.value(int(m_track.albumMatch))},
+        {"candidateCount",m_track.albumCandidates.size()},
         {"album",m_track.album},{"releaseDate",m_track.releaseDate},{"coverUrl",m_track.coverUrl},
         {"metadataError",m_track.metadataError},{"coverError",m_track.coverError}});
     if(token==m_generation) emit trackReady(m_track);
@@ -187,12 +309,13 @@ void ResolverService::cancel()
     ++m_generation;
     m_searchDeadline.stop();
     m_searchRows = {};
+    m_searchCandidates.clear();
     m_searchPages = 0;
     m_searchTotal = -1;
     m_alternativeSearch = false;
     m_previousSearchRows=0;m_previousSearchBytes=0;
     m_searchQuery.clear();
-    m_savedAlbum.clear();m_savedGroup={};
+    m_savedAlbum.clear();m_savedGroup={};m_coverFallback.clear();
     m_stage = Stage::Idle;
     m_key.clear();
     m_track = {};
@@ -283,12 +406,12 @@ void ResolverService::collectAlbums(const QMap<QString,QJsonObject> &recordings)
         if(a.priority!=b.priority)return a.priority>b.priority;
         const auto order=QString::localeAwareCompare(a.title,b.title);return order?order<0:a.id<b.id;
     };
+    const auto hint = versionFlags(key(MusicBrainzClient::titleVersion(m_query.title).second));
     if(!m_query.artist.isEmpty())for(const auto &recording:recordings){
-        auto releases=recording["releases"].toArray();
-        for(const auto &g:recording["release-groups"].toArray())releases.append(QJsonObject{{"release-group",g}});
-        for(const auto &r:releases){
+        for(const auto &r:albumReleases(recording)){
             const auto release=r.toObject();const auto group=release["release-group"].toObject();const auto id=group["id"].toString();
             if(!mbid(id)||m_missingGroups.contains(id)||group["title"].toString().trimmed().isEmpty())continue;
+            if(albumVersionConflict(group,hint))continue;
             auto a=albums.value(id);a.id=id;a.title=group["title"].toString().left(512);
             const auto credit=artist(group);if(!credit.isEmpty())a.artist=credit.left(512);
             else if(a.artist.isEmpty())a.artist=artist(release).left(512);
@@ -316,6 +439,131 @@ void ResolverService::collectAlbums(const QMap<QString,QJsonObject> &recordings)
     m_track.albumCandidates=albums.values();
     std::sort(m_track.albumCandidates.begin(),m_track.albumCandidates.end(),before);
 }
+
+bool ResolverService::selectRepresentative(const QMap<QString,QJsonObject> &recordings, bool partial,
+                                           const QString &artistId)
+{
+    if (recordings.isEmpty() || m_query.artist.isEmpty()) return false;
+    const auto token = m_generation;
+    const int hint = versionFlags(key(MusicBrainzClient::titleVersion(m_query.title).second));
+    QMap<QString,RankedAlbum> groups;
+    QMap<QString,int> durations;
+    QList<QStringList> credits;
+    QSet<QString> versionLabels;
+    for (auto it = recordings.cbegin(); it != recordings.cend(); ++it) {
+        const auto releases = albumReleases(it.value());
+        const bool contradicted = !releases.isEmpty() && std::all_of(releases.begin(), releases.end(), [hint](const auto &entry) {
+            return albumVersionConflict(entry.toObject()["release-group"].toObject(), hint);
+        });
+        if (contradicted) {
+            trace(token, {{"phase","album-evidence"},{"recordingId",it.key()},{"reason","only-contradictory-release-types"}});
+            if (token != m_generation) return true;
+            continue;
+        }
+        const int duration = it.value()["length"].toInt();
+        durations.insert(it.key(), duration >= 15000 ? duration : 0);
+        credits.append(creditIds(it.value()));
+        if (hint) {
+            auto label = key(it.value()["disambiguation"].toString());
+            if (!versionFlags(label)) label = key(MusicBrainzClient::titleVersion(it.value()["title"].toString()).second);
+            if (!label.isEmpty()) versionLabels.insert(label);
+        }
+        for (const auto &entry : releases) {
+            const auto release = entry.toObject();
+            const auto group = release["release-group"].toObject();
+            const auto id = group["id"].toString();
+            const auto title = group["title"].toString().trimmed();
+            if (!mbid(id) || title.isEmpty() || m_missingGroups.contains(id) || albumVersionConflict(group, hint))
+                continue;
+            auto &candidate = groups[id];
+            const auto kind = albumKind(group);
+            const auto status = release["status"].toString();
+            const int official = status == "Official" ? 1 : status.isEmpty() ? 0 : -1;
+            const int credit = albumCredit(release, group, m_query);
+            const auto groupDate = catalogDate(group["first-release-date"].toString());
+            const auto editionDate = catalogDate(release["date"].toString());
+            const auto date = groupDate.isEmpty() ? editionDate : groupDate;
+            const int quality = albumTypeScore(kind) + (official == 1 ? 16 : official == -1 ? -20 : 0)
+                + (credit == 1 ? 8 : credit == -1 ? -12 : 0) + (!date.isEmpty() ? 2 : 0);
+            if (quality > candidate.quality || (quality == candidate.quality &&
+                std::tie(kind, official, credit, title) > std::tie(candidate.kind, candidate.official, candidate.credit, candidate.title))) {
+                candidate.id = id;
+                candidate.title = title;
+                candidate.kind = kind;
+                candidate.official = official;
+                candidate.credit = credit;
+                candidate.quality = quality;
+            }
+            if (!date.isEmpty() && (candidate.date.isEmpty() || date < candidate.date)) candidate.date = date;
+            candidate.recordings.insert(it.key());
+            if (duration >= 15000) candidate.durations.insert(duration);
+            const auto edition = release["id"].toString();
+            if (official == 1 && mbid(edition) && (candidate.fallback.isEmpty() ||
+                (!editionDate.isEmpty() && (candidate.fallbackDate.isEmpty() || editionDate < candidate.fallbackDate)) ||
+                (editionDate == candidate.fallbackDate && edition < candidate.fallback))) {
+                candidate.fallback = edition;
+                candidate.fallbackDate = editionDate;
+            }
+        }
+    }
+
+    auto ranked = groups.values();
+    for (auto &candidate : ranked) {
+        // Close lengths corroborate a representative album, but never establish a recording MBID.
+        for (auto it = durations.cbegin(); it != durations.cend(); ++it) {
+            if (!it.value() || candidate.recordings.contains(it.key())) continue;
+            if (std::any_of(candidate.durations.cbegin(), candidate.durations.cend(), [length = it.value()](int known) {
+                return qAbs(qint64(known) - length) <= qMin(3000, qMax(1000, known / 75));
+            })) ++candidate.nearby;
+        }
+        candidate.score = candidate.quality + qMin(2, int(candidate.recordings.size()) - 1) * 5
+            + qMin(3, candidate.nearby) * 5;
+    }
+    std::sort(ranked.begin(), ranked.end(), [](const auto &a, const auto &b) {
+        if (a.score != b.score) return a.score > b.score;
+        if (a.date.isEmpty() != b.date.isEmpty()) return !a.date.isEmpty();
+        if (a.date != b.date) return a.date < b.date;
+        return a.id < b.id;
+    });
+    for (qsizetype i = 0; i < qMin<qsizetype>(12, ranked.size()); ++i) {
+        const auto &a = ranked[i];
+        trace(token, {{"phase","album-rank"},{"releaseGroupId",a.id},{"kind",a.kind},{"official",a.official},
+            {"albumCredit",a.credit},{"firstDate",a.date},{"recordingSupport",a.recordings.size()},
+            {"similarLengths",a.nearby},{"quality",a.quality},{"score",a.score}});
+        if (token != m_generation) return true;
+    }
+    const bool consistentCredits = credits.size() < 2 || (!credits.first().isEmpty() &&
+        std::all_of(credits.begin(), credits.end(), [&](const auto &ids) { return ids == credits.first(); }));
+    const RankedAlbum *best = ranked.isEmpty() ? nullptr : &ranked.first();
+    const bool shared = best && best->recordings.size() == durations.size() && durations.size() >= 2;
+    const bool lead = best && (ranked.size() == 1 || best->score - ranked[1].score >= 8);
+    const bool corroborated = best && best->strong() && (best->recordings.size() >= 2 || best->nearby >= 2);
+    QString reason;
+    if (!best) reason = "no-usable-group";
+    else if (!consistentCredits) reason = "conflicting-artist-identities";
+    else if (versionLabels.size() > 1) reason = "conflicting-version-labels";
+    else if (!lead) reason = "insufficient-rank-margin";
+    else if (partial && !(shared && best->strong() && (best->kind == "album" || best->kind == "version-album")))
+        reason = "incomplete-without-shared-official-album";
+    else if (recordings.size() > 1 && !(shared || corroborated)) reason = "insufficient-cross-recording-support";
+    else if (best->quality < 0 && ranked.size() > 1) reason = "weak-release-evidence";
+    trace(token, {{"phase","album-decision"},{"outcome",reason.isEmpty() ? "representative" : "not-selected"},
+        {"reason",reason},{"accepted",recordings.size()},{"eligible",durations.size()},{"groups",ranked.size()},
+        {"partial",partial},{"releaseGroupId",reason.isEmpty() ? best->id : QString()}});
+    if (token != m_generation) return true;
+    if (!reason.isEmpty()) return false;
+
+    m_track.album = best->title;
+    m_track.releaseGroupId = best->id;
+    m_track.albumOrigin = Track::AlbumOrigin::Automatic;
+    m_track.albumMatch = Track::AlbumMatch::Representative;
+    m_track.metadataState = Track::MetadataState::Matched;
+    m_track.metadataError.clear();
+    m_track.links["MusicBrainz"].append(QUrl("https://musicbrainz.org/release-group/" + best->id));
+    startGroupCover(best->fallback, artistId);
+    return true;
+}
+
 bool ResolverService::applySavedAlbum()
 {
     if(m_savedGroup.isEmpty())return false;
@@ -323,15 +571,19 @@ bool ResolverService::applySavedAlbum()
     if(found==m_track.albumCandidates.cend()){m_track.choiceError=tr("The saved album is not present in the compatible results.");return false;}
     m_track.album=m_savedGroup["title"].toString();m_track.releaseGroupId=m_savedAlbum;m_track.releaseId.clear();m_track.releaseDate.clear();
     m_track.albumOrigin=Track::AlbumOrigin::User;m_track.candidatesLoading=false;
+    m_track.albumMatch=Track::AlbumMatch::Representative;
     if(m_track.recordingId.isEmpty())m_track.metadataState=Track::MetadataState::Ambiguous;
     m_track.links["MusicBrainz"].append(QUrl("https://musicbrainz.org/release-group/"+m_savedAlbum));
     startGroupCover();return true;
 }
-void ResolverService::startGroupCover()
+void ResolverService::startGroupCover(const QString &fallback, const QString &artistId)
 {
-    m_track.coverState=Track::CoverState::Pending;m_coverReady=false;m_linksReady=true;m_stage=Stage::Enrich;
+    m_coverFallback=fallback;
+    m_track.coverState=Track::CoverState::Pending;m_coverReady=false;m_linksReady=!mbid(artistId);m_stage=Stage::Enrich;
     const auto token=m_generation;checkReady();
-    if(token==m_generation&&m_stage==Stage::Enrich)m_coverArtClient->getReleaseGroupCover(m_track.releaseGroupId,token);
+    if(token!=m_generation||m_stage!=Stage::Enrich)return;
+    m_coverArtClient->getReleaseGroupCover(m_track.releaseGroupId,token);
+    if (!m_linksReady) m_externalLinksClient->getInfoByMbid(artistId,token);
 }
 void ResolverService::previewAlbum(const QString &id,quint64 expectedToken,QObject *receiver,std::function<void(QUrl,QString)> completion)
 {
@@ -383,6 +635,7 @@ void ResolverService::handleSearchResult(quint64 token, const QJsonObject &json)
             {"strategy",m_alternativeSearch?"artist-fields":"credited-phrase"}});
     }
     for(const auto &event:observed){trace(token,event.toObject());if(token!=m_generation||m_stage!=Stage::Search)return;}
+    m_searchCandidates = candidates;
     collectAlbums(candidates);
     // Full pages may contain further useful albums; short ambiguous pages do not justify a catalogue scan.
     const bool alternative=!m_alternativeSearch&&!more&&candidates.isEmpty()&&!m_query.artist.isEmpty()&&m_searchPages<3;
@@ -411,8 +664,10 @@ void ResolverService::handleSearchResult(quint64 token, const QJsonObject &json)
     m_searchDeadline.stop();
     m_stage = Stage::Idle;
     if((more||candidates.size()!=1)&&applySavedAlbum())return;
+    if ((more || candidates.size() > 1) && selectRepresentative(candidates, more)) return;
     if (more) {
         m_track.metadataState = candidates.isEmpty() ? Track::MetadataState::Incomplete : Track::MetadataState::Ambiguous;
+        if (!candidates.isEmpty()) m_track.albumMatch = Track::AlbumMatch::Ambiguous;
         m_track.metadataError = (candidates.size()>1&&!memoryLimit
             ? tr("Several compatible recordings remain; examined %1 of %2. No recording or release was selected.")
             : tr("Search incomplete: examined %1 of %2 recordings within the search budget."))
@@ -422,29 +677,8 @@ void ResolverService::handleSearchResult(quint64 token, const QJsonObject &json)
     }
     if (candidates.size() > 1) {
         m_track.metadataState = Track::MetadataState::Ambiguous;
-        QMap<QString, QJsonObject> common;
-        bool first = true;
-        for (const auto &candidate : candidates) {
-            const auto groups = albumGroups(candidate["releases"].toArray(), m_query);
-            if (first) { common = groups; first = false; }
-            else for (auto it = common.begin(); it != common.end();) {
-                if (!groups.contains(it.key())) it = common.erase(it); else ++it;
-            }
-        }
-        for(auto it=common.begin();it!=common.end();)if(m_missingGroups.contains(it.key()))it=common.erase(it);else ++it;
-        if (common.size() == 1 && !m_query.artist.isEmpty()) {
-            m_track.album = common.first()["title"].toString();
-            m_track.releaseGroupId = common.firstKey();
-            m_track.albumOrigin=Track::AlbumOrigin::Shared;
-            m_track.coverState = Track::CoverState::Pending;
-            m_track.links["MusicBrainz"].append(QUrl("https://musicbrainz.org/release-group/" + common.firstKey()));
-            m_coverReady = false;
-            m_linksReady = true;
-            m_stage = Stage::Enrich;
-            checkReady();
-            if (token == m_generation && m_stage == Stage::Enrich)
-                m_coverArtClient->getReleaseGroupCover(m_track.releaseGroupId, token);
-        } else publish();
+        m_track.albumMatch = Track::AlbumMatch::Ambiguous;
+        publish();
     } else if (candidates.size() == 1) {
         m_recording = candidates.firstKey();
         m_stage = Stage::Lookup;
@@ -486,7 +720,10 @@ void ResolverService::handleLookupResult(quint64 token, const QJsonObject &json)
     const auto length = json["length"].toInt();
     if (length > 0) m_track.details[tr("Length")] = QString("%1:%2").arg(length / 60000).arg((length / 1000) % 60, 2, 10, QChar('0'));
     if (!json["disambiguation"].toString().isEmpty()) m_track.details[tr("Recording version")] = json["disambiguation"].toString();
-    collectAlbums({{m_recording,json}});
+    const QMap<QString,QJsonObject> recordings{{m_recording,json}};
+    const auto credits = json["artist-credit"].toArray();
+    const auto artistId = credits.isEmpty() ? QString() : credits.first().toObject()["artist"].toObject()["id"].toString();
+    collectAlbums(recordings);
     if(applySavedAlbum())return;
     const auto releases = json["releases"].toArray();
     QMap<QString, QJsonObject> editions;
@@ -512,16 +749,20 @@ void ResolverService::handleLookupResult(quint64 token, const QJsonObject &json)
         const auto group = value.toObject();
         if (mbid(group["id"].toString())) groups.insert(group["id"].toString(), group);
     }
-    auto groupSources = releases;
-    for (const auto &group : rootGroups) groupSources.append(QJsonObject{{"release-group", group}});
-    auto selectedGroups = albumGroups(groupSources, m_query);
-    for(auto it=selectedGroups.begin();it!=selectedGroups.end();)if(m_missingGroups.contains(it.key()))it=selectedGroups.erase(it);else ++it;
     m_track.coverState = Track::CoverState::NoRelease;
     const bool groupsNotTruncated = json["release-group-count"].toInt(groups.size()) <= groups.size();
     const bool masteringHint = key(MusicBrainzClient::titleVersion(m_query.title).second).contains("remaster");
+    const auto hint = versionFlags(key(MusicBrainzClient::titleVersion(m_query.title).second));
     const bool missingEdition=editions.size()==1&&m_missingGroups.contains(editions.first()["release-group"].toObject()["id"].toString());
+    const auto usableEdition = [&] {
+        if (editions.size() != 1 || editions.first()["title"].toString().trimmed().isEmpty()) return false;
+        auto group = editions.first()["release-group"].toObject();
+        const auto groupId = group["id"].toString();
+        if (groups.contains(groupId)) group = groups.value(groupId);
+        return !albumVersionConflict(group, hint);
+    };
     if (!masteringHint && !missingEdition && allReleases && validEditions && editions.size() == 1 && groups.size() <= 1
-        && json["release-group-count"].toInt(groups.size()) <= 1) {
+        && json["release-group-count"].toInt(groups.size()) <= 1 && usableEdition()) {
         const auto release = editions.first();
         m_track.releaseId = editions.firstKey();
         m_track.releaseGroupId=release["release-group"].toObject()["id"].toString();
@@ -531,18 +772,19 @@ void ResolverService::handleLookupResult(quint64 token, const QJsonObject &json)
         if (!release["country"].toString().isEmpty()) m_track.details[tr("Release country")] = release["country"].toString();
         if (!release["status"].toString().isEmpty()) m_track.details[tr("Release status")] = release["status"].toString();
         m_track.coverState = Track::CoverState::Pending;
-    } else if (selectedGroups.size() == 1 && groupsNotTruncated && (allRootGroups || (allReleases && nestedGroupsComplete))) {
-        // A known album family is not a known physical edition. Use CAA's curated group image.
-        m_track.releaseGroupId = selectedGroups.firstKey();
-        m_track.album = selectedGroups.first()["title"].toString();
-        m_track.links["MusicBrainz"].append(QUrl("https://musicbrainz.org/release-group/" + m_track.releaseGroupId));
-        m_track.coverState = Track::CoverState::Pending;
+        m_track.albumMatch = Track::AlbumMatch::Exact;
+        m_track.albumOrigin = Track::AlbumOrigin::Automatic;
+        trace(token, {{"phase","album-decision"},{"outcome","exact"},{"accepted",1},{"groups",groups.size()},
+            {"releaseId",m_track.releaseId},{"releaseGroupId",m_track.releaseGroupId}});
+        if (token != m_generation) return;
     } else if (!releases.isEmpty() || !rootGroups.isEmpty()) {
-        m_track.coverState = missingEdition&&selectedGroups.isEmpty()?Track::CoverState::NoRelease:Track::CoverState::AmbiguousRelease;
+        const bool complete = groupsNotTruncated && (allRootGroups || (allReleases && nestedGroupsComplete));
+        if (selectRepresentative(recordings, !complete, artistId)) return;
+        if (!(missingEdition && m_track.albumCandidates.isEmpty())) {
+            m_track.coverState = Track::CoverState::AmbiguousRelease;
+            m_track.albumMatch = Track::AlbumMatch::Ambiguous;
+        }
     }
-    if(!m_track.album.isEmpty())m_track.albumOrigin=Track::AlbumOrigin::Automatic;
-    const auto credits = json["artist-credit"].toArray();
-    const auto artistId = credits.isEmpty() ? QString() : credits.first().toObject()["artist"].toObject()["id"].toString();
     m_coverReady = m_track.coverState != Track::CoverState::Pending;
     m_linksReady = !mbid(artistId);
     m_stage = Stage::Enrich;
@@ -558,9 +800,25 @@ void ResolverService::handleCoverResult(quint64 token, const QJsonObject &json)
 {
     if (token != m_generation || m_stage != Stage::Enrich || m_coverReady) return;
     m_track.coverUrl = artwork(json).toString();
+    const int status = std::exchange(m_track.coverHttpStatus, 0);
+    if (m_track.coverUrl.isEmpty() && tryCoverFallback(token, status == 404 ? 404 : 200)) return;
     m_track.coverState = m_track.coverUrl.isEmpty() ? Track::CoverState::Unavailable : Track::CoverState::Available;
     m_coverReady = true;
+    trace(token, {{"phase","cover-decision"},{"outcome",m_track.coverUrl.isEmpty() ? "no-approved-front" : "available"},
+        {"http",200},{"releaseGroupId",m_track.releaseGroupId}});
+    if (token != m_generation) return;
     checkReady();
+}
+
+bool ResolverService::tryCoverFallback(quint64 token, int status)
+{
+    if (m_coverFallback.isEmpty()) return false;
+    const auto release = std::exchange(m_coverFallback, {});
+    trace(token, {{"phase","cover-decision"},{"outcome","same-group-official-fallback"},
+        {"http",status},{"releaseGroupId",m_track.releaseGroupId},{"artworkReleaseId",release}});
+    if (token == m_generation && m_stage == Stage::Enrich)
+        m_coverArtClient->getCover(release, token);
+    return true;
 }
 void ResolverService::handleLinksResult(quint64 token, const QMap<QString, QList<QUrl>> &links)
 {

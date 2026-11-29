@@ -76,7 +76,9 @@ void TrackView::setTrack(const music_data::Track &track)
     if (!m_cover || !m_title || !m_artist || !m_album || !m_year || !m_links || !m_description) return;
     m_track = track;
     if(m_chooseAlbum)m_chooseAlbum->setText(track.savedAlbumChoice&&track.albumCandidates.isEmpty()?tr("Reset album choice\xe2\x80\xa6"):tr("Wybierz album\xe2\x80\xa6"));
-    if(m_chooseAlbum)m_chooseAlbum->setVisible(m_resolver && (track.savedAlbumChoice || (track.albumOrigin==music_data::Track::AlbumOrigin::None&&!track.albumCandidates.isEmpty())));
+    if(m_chooseAlbum)m_chooseAlbum->setVisible(m_resolver && (track.savedAlbumChoice
+        || (track.albumOrigin==music_data::Track::AlbumOrigin::None&&!track.albumCandidates.isEmpty())
+        || (track.albumMatch==music_data::Track::AlbumMatch::Representative&&track.albumCandidates.size()>1)));
     if(m_albumDialog)m_albumDialog->updateCandidates(track);
     m_title->setText(track.title);
     m_artist->setText(track.artist);
@@ -196,7 +198,10 @@ void TrackView::renderDescription()
                                  : tr("Start playback to see current track information.");
     else switch (m_track.metadataState) {
     case music_data::Track::MetadataState::Searching: status = tr("Looking up track information..."); break;
-    case music_data::Track::MetadataState::Matched: status = tr("Recording identified by MusicBrainz."); break;
+    case music_data::Track::MetadataState::Matched:
+        status = m_track.recordingId.isEmpty() ? tr("Artist and track matched; the exact recording version is unknown.")
+                                               : tr("Recording identified by MusicBrainz.");
+        break;
     case music_data::Track::MetadataState::NoMatch: status = tr("No matching recording found. Showing stream metadata."); break;
     case music_data::Track::MetadataState::Ambiguous:
         status = m_track.releaseGroupId.isEmpty() ? tr("Several recordings match. Album and cover have not been selected.")
@@ -219,11 +224,12 @@ void TrackView::renderDescription()
     }
     if (!m_imageMessage.isEmpty()) cover = m_imageMessage;
     QString html = "<p>" + status.toHtmlEscaped() + "</p>";
-    if(m_track.albumOrigin==music_data::Track::AlbumOrigin::Automatic)html+="<p>"+tr("Album matched automatically.").toHtmlEscaped()+"</p>";
-    if(m_track.albumOrigin==music_data::Track::AlbumOrigin::Shared)html+="<p>"+tr("Album shared by compatible recordings.").toHtmlEscaped()+"</p>";
+    if(m_track.albumMatch==music_data::Track::AlbumMatch::Exact)
+        html+="<p>"+tr("MusicBrainz identifies a single catalog edition; this does not confirm the broadcast source.").toHtmlEscaped()+"</p>";
+    if(m_track.albumMatch==music_data::Track::AlbumMatch::Representative&&m_track.albumOrigin!=music_data::Track::AlbumOrigin::User)
+        html+="<p>"+tr("Representative album; the exact edition is unknown.").toHtmlEscaped()+"</p>";
     if(!m_track.choiceError.isEmpty())html+="<p>"+m_track.choiceError.toHtmlEscaped()+"</p>";
     if (!cover.isEmpty()) html += "<p>" + cover.toHtmlEscaped() + "</p>";
-    if (!m_track.releaseGroupId.isEmpty()&&m_track.releaseId.isEmpty()) html += "<p>" + tr("Album associated with the matching recordings; the exact edition is unknown. Artwork represents the album group.").toHtmlEscaped() + "</p>";
     for (auto it = m_track.details.cbegin(); it != m_track.details.cend(); ++it)
         html += "<b>" + it.key().toHtmlEscaped() + ":</b> " + it.value().toHtmlEscaped() + "<br>";
     m_description->setHtml(html);

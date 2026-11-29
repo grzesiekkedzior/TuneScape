@@ -61,6 +61,13 @@ jobs:
           if (!(Test-Path -LiteralPath "$env:QT_ROOT_DIR/plugins/imageformats/qwebp.dll" -PathType Leaf)) {
             throw 'The official Qt Image Formats Release plugin is required.'
           }
+          $testOpenSsl = Join-Path (Split-Path $compiler) 'opt/bin'
+          foreach ($library in 'libssl-3-x64.dll','libcrypto-3-x64.dll') {
+            if (!(Test-Path -LiteralPath (Join-Path $testOpenSsl $library) -PathType Leaf)) {
+              throw "Missing toolchain OpenSSL runtime for the local QtTest TLS server: $library"
+            }
+          }
+          "TEST_OPENSSL_BIN=$testOpenSsl" | Out-File $env:GITHUB_ENV -Append
 
       - name: Build with qmake
         shell: pwsh
@@ -80,6 +87,8 @@ jobs:
       - name: Run QtTest
         shell: pwsh
         run: |
+          # qsslserver's self-signed EC fixture needs OpenSSL on this Windows kit.
+          $env:PATH = "$env:TEST_OPENSSL_BIN;$env:PATH"
           $env:TUNESCAPE_TEST_MEDIA = '0'
           $p = Start-Process -FilePath .\build\TuneScapeTests\release\TuneScapeTests.exe -ArgumentList '-o','qttest.txt,txt' -WindowStyle Hidden -PassThru
           if (!$p.WaitForExit(600000)) { $p.Kill(); throw 'QtTest timeout' }
@@ -93,6 +102,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build build-cmake --parallel 4
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:PATH = "$env:TEST_OPENSSL_BIN;$env:PATH"
           $env:TUNESCAPE_TEST_MEDIA = '0'
           ctest --test-dir build-cmake --output-on-failure --no-tests=error
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
