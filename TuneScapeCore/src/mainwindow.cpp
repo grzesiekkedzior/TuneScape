@@ -216,6 +216,8 @@ void MainWindow::configureLayout()
     ui->pageTitle->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     ui->treeView->setFixedHeight(4 * 45);
     ui->treeView->setIconSize({20, 20});
+    // Scroll only the fixed navigation rows on short work areas, not the sidebar actions.
+    ui->sidebarNavigationLayout->setSizeConstraint(QLayout::SetMinimumSize);
     ui->sidebarDivider->setFixedHeight(1);
     auto recordPolicy = ui->recordLabel->sizePolicy();
     recordPolicy.setHorizontalPolicy(QSizePolicy::Ignored);

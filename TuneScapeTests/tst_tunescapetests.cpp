@@ -419,6 +419,7 @@ private slots:
     void testTrayExitStopsAndQuits();
     void testWindowGeometry_data();
     void testWindowGeometry();
+    void testSidebarScrollAtShortHeight();
     void testMetadataNormalization_data();
     void testMetadataNormalization();
     void testMetadataHttpFailures_data();
@@ -4089,6 +4090,37 @@ void saveAppearance(QWidget &window, const QString &name)
         window.grab().save(QDir(directory).filePath(name + ".png"));
     }
 }
+}
+
+void TuneScapeTests::testSidebarScrollAtShortHeight()
+{
+    AppearanceGuard appearance;
+    TestHttpServer http; QVERIFY(http.listen()); serveCatalog(http);
+    RadioBrowserApi api({http.url("/")}, 1500);
+    ControlledAudio audio;
+    PlaybackController playback(audio);
+    Theme theme(*qApp);
+    MainWindow window(theme, nullptr, &api, &playback);
+    window.resize(928, 438); // startup target on the measured 960 x 510 work area
+    window.show();
+    auto *ui = window.getUi();
+    // Qt may expand the requested client height to the layout minimum. Leave
+    // room for the native frame in the 510 px logical work area.
+    QTRY_VERIFY(window.height() <= 490);
+    const int compactHeight = window.height();
+    for (auto *button : {ui->playPause, ui->stop, ui->record, ui->minplr, ui->tryIcon, ui->favorite}) {
+        QVERIFY(button->isVisible());
+        QVERIFY(window.rect().contains(QRect(button->mapTo(&window, QPoint()), button->size())));
+    }
+    QTRY_VERIFY(ui->sidebarNavigation->verticalScrollBar()->maximum() > 0);
+    ui->sidebarNavigation->ensureWidgetVisible(ui->licensesButton, 0, 0);
+    auto *viewport = ui->sidebarNavigation->viewport();
+    QVERIFY(viewport->rect().contains(QRect(ui->licensesButton->mapTo(viewport, QPoint()), ui->licensesButton->size())));
+    ui->countriesButton->click();
+    QVERIFY(ui->comboBox->isVisible());
+    QCOMPARE(window.height(), compactHeight); // entering Countries must not expand the stacked views
+    window.resize(1180, 740);
+    QTRY_COMPARE(ui->sidebarNavigation->verticalScrollBar()->maximum(), 0);
 }
 
 void TuneScapeTests::testQuickTagMappingAndNavigation()
