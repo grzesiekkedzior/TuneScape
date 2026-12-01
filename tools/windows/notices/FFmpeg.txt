@@ -1,0 +1,16 @@
+TuneScape Windows reference — FFmpeg as supplied by Qt Multimedia 6.12.0
+
+Copyright (C) 2000-2026 FFmpeg Project and individual contributors.
+Version reported by av_version_info: 9.0.1.
+Shared libraries: avcodec 63.1.101, avformat 63.1.101, avutil 61.1.101,
+swresample 7.1.101, swscale 10.1.101.
+Each library reported "LGPL version 2.1 or later".
+
+The inspected binaries report the same configure line:
+--prefix=/c/FFmpeg-n9.0.1/build/mingw/installed --disable-programs --disable-doc --disable-debug --enable-network --disable-lzma --enable-pic --disable-vulkan --disable-v4l2-m2m --disable-decoder=truemotion1 --disable-avdevice --disable-avfilter --enable-shared --disable-static
+
+Text: LGPL-2.1.txt. Preserve all records for third-party code incorporated
+in the exact supplied builds; the LGPL text alone does not replace them.
+Build and attribution information: https://doc.qt.io/qt-6.12/qtmultimedia-attribution-ffmpeg.html
+Upstream licensing and source guidance: https://ffmpeg.org/legal.html
+Do not treat this reference notice as verification of a different build.

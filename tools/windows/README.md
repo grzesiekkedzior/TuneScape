@@ -1,6 +1,6 @@
 # Windows: Qt 6.12.0 / MinGW 15.1
 
-qmake remains primary. Keep Qt 6.7.0 with GCC 11.2 in a separate kit/build directory for historical reproduction. Do not replace individual FFmpeg DLLs or mix compiler runtimes.
+qmake remains primary. The reference kit uses FFmpeg 9.0.1. Keep Qt 6.7.0 with GCC 11.2 in a separate kit/build directory for historical reproduction; it is not release-qualified here. Do not replace individual FFmpeg DLLs or mix compiler runtimes.
 
 Install Qt 6.12.0 MinGW x64, Qt Multimedia, **Qt Image Formats** (`qt.qt6.6120.addons.qtimageformats.win64_mingw`) and MinGW 15.1. Qt SVG, Widgets, Network, Concurrent and Test are supplied by the desktop base package. Verify that Qt SVG is actually present. Check qmake and g++ versions; a Qt directory named mingw_64 contains Qt libraries and does not itself establish the presence of the compiler. A label such as “Desktop Qt 6.12.0 MinGW 64-bit” also does not establish which compiler Qt Creator uses.
 
@@ -33,7 +33,9 @@ if ($LASTEXITCODE) { throw 'CTest failed' }
 
 Ninja and CMake must be installed. An explicitly selected `-DiagnosticGcc13` build with GCC 13.1 is available for local diagnostics when GCC 15.1 is unavailable; it does not qualify for Windows distribution. If diagnosing a kit without Qt Image Formats, leave `TUNESCAPE_REQUIRE_WEBP` unset. Default tests use local HTTP and temporary data. For the local TLS server test, use the existing `libssl-3-x64.dll` and `libcrypto-3-x64.dll` from the official toolchain's `opt/bin` on the test process PATH only. Do not copy them to staging: the deployed application uses Schannel. Existing backend-dependent tests remain opt-in through `TUNESCAPE_TEST_MEDIA=1`; enable them on a machine with functioning audio. CI runs the default suite without an audio-device requirement. Public streams require separate explicit URLs and are not part of CI.
 
-Deployment:
+## Deployment
+
+The following produces a **control** staging directory, not an installer or a publishable package. For control builds the script writes `NOT-FOR-PUBLICATION.txt`.
 
 ```powershell
 & "$repo/tools/windows/deploy.ps1" -QtRoot $qt -CompilerBin $cc -Executable "$build/qmake/TuneScapeCore/release/TuneScapeCore.exe" -OutputDirectory "$build/dist"
@@ -42,8 +44,14 @@ Deployment:
 
 The deploy script requires the version-matched Release `imageformats/qwebp.dll`, asks the selected windeployqt to include it, and checks its architecture, imports and SHA-256 provenance. If needed, the script copies the plugin from the same SDK. MinGW runtime DLLs come explicitly from the verified compiler, not from a potentially older set in the Qt SDK's bin directory. The staged app runs `--verify-webp` to decode an offline fixture with developer PATH and Qt plugin paths removed. The manifest is written only after the probe passes. The script uses qt.conf instead of patching Qt DLLs; FFmpeg libraries come only from the selected SDK.
 
-CMake's Windows install path requests qwebp (Qt 6.10+) and refuses to install when the selected SDK lacks the appropriate Debug or Release plugin. Use the PowerShell staging path for the runtime provenance check and codec notices. See [WebP staging notices](notices/WebP.txt); complete Qt and third-party redistribution materials still need review before release. Do not distribute tests, toolchains or debug tools. Neither staging path creates an installer or published release.
+CMake's Windows install path requests qwebp (Qt 6.10+) and refuses to install when the selected SDK lacks the appropriate Debug or Release plugin. It is not the Windows release-packaging path. Use the PowerShell script for verifiable provenance and bundled license materials.
+
+For distribution, complete the [redistribution checklist](../../THIRD_PARTY_NOTICES.md#before-publishing-a-windows-build). In a separate reviewed input directory, prepare `CORRESPONDING-SOURCE.md` with versioned URLs and SHA-256 values for the exact published source archives; `BUNDLED-COPYRIGHTS.md` containing all applicable third-party notices and terms for this build; and `APPROVED-DLLS.json` mapping each exact deployed DLL's relative path (using `/`) to its reviewed SHA-256. Derive candidate paths and hashes from a matching control manifest; the manifest is evidence of contents, not approval of the licenses. For example, the JSON shape is `{"platforms/qwindows.dll":"<actual reviewed SHA-256>"}`, with entries for **all** DLLs.
+
+Run the same deploy command with a **new output directory** and append `-ReleaseMaterials <reviewed-directory>`. The script copies the base notices and the four module SBOMs, requires the reviewed documents and checks the exact DLL set against the reviewed hashes; the publication-hold marker is removed only after the staging checks pass. The switch is not a legal review or a clean-machine test. Keep and publish the exact corresponding source separately. Do not ship tests, toolchains or debug tools.
+
+If you cannot establish redistribution permission for the software OpenGL fallback and the bundled Direct3D compiler, use `-OmitOptionalGraphicsFallbacks` for both the matching control and final deployment manifests. It passes Qt's `--no-opengl-sw` and `--no-system-d3d-compiler` switches. Verify GUI, FFmpeg and media/TLS on a clean Windows system with that option before shipping; omitting the binaries is not the same as validating runtime compatibility.
 
 The smoke script opens our main window, checks its title and loaded qwindows/Qt DLL paths with developer PATH entries removed, then requests normal close. It uses an isolated working directory. It is intended for a desktop session, not the default headless CI suite. Passing on a developer machine does not qualify a clean Windows/VM deployment. Also validate actual playback, recording, TLS and long sessions before release.
 
-Linux remains a separate native build with its own compatible Qt/FFmpeg/compiler. See `TuneScapeCore/BuildHelp.txt`; do not use Windows DLLs or infer Linux success from Windows tests. CI retains the Ubuntu job independently.
+Linux remains a separate native build with its own compatible Qt/FFmpeg/compiler. See the [build notes](../../TuneScapeCore/BuildHelp.txt); do not use Windows DLLs or infer Linux success from Windows tests. CI retains the Ubuntu job independently.

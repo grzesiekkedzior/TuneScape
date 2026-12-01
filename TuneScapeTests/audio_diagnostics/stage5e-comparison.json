@@ -4,7 +4,7 @@
   "ReportDate": "2026-11-18",
   "Revision": "50f51e3551adfd805959e1eeb88eef74fa5a1155",
   "Branch": "refactor/codebase-audit",
-  "EvidenceRoot": "C:\\Users\\gkedzior\\AppData\\Local\\Temp\\TuneScape-stage5e-6120-be58c7b1",
+  "EvidenceRoot": "%TEMP%\\TuneScape-stage5e-6120-be58c7b1",
   "Sequence": "Qt 6.7.0 matrix completed before Qt 6.12.0 matrix; integration started only after new matrix success",
   "TrialsPerVariant": 12,
   "RequestedCyclesPerWorker": 12,
@@ -413,7 +413,7 @@
     },
     "6120": {
       "QtRoot": "C:\\Qt\\6.12.0\\mingw_64",
-      "CompilerBin": "C:\\Users\\gkedzior\\AppData\\Local\\Temp\\TuneScape-stage5e-6120-be58c7b1\\mingw1510\\bin",
+      "CompilerBin": "%TEMP%\\TuneScape-stage5e-6120-be58c7b1\\mingw1510\\bin",
       "Inventory": {
         "architecture": "x86_64",
         "avcodec-63": "63.1.101",

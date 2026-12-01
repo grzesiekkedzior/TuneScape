@@ -8,7 +8,9 @@ Windows (PowerShell, Qt 6.12.0 and MinGW 15.1)
 
 Detailed reproducible build, Qt Creator and deployment instructions:
     ../tools/windows/README.md
-Historical Qt 6.7.0 / MinGW 11.2 remains supported in a separate kit/build.
+Qt 6.7.0 / MinGW 11.2 is a historical kit for reproducing older results,
+not the Windows 7.0.0 release reference. The reference Qt 6.12.0 kit uses
+FFmpeg 9.0.1. See ../THIRD_PARTY_NOTICES.md for deployment obligations.
 
 Put the bin directories of the Qt kit and its MinGW toolchain on PATH.
 From the repository root:
@@ -21,6 +23,8 @@ From the repository root:
     .\TuneScapeTests\release\TuneScapeTests.exe
 
 Linux (Ubuntu 24.04)
+
+The commands mirror the build environment, not a release qualification.
 
     sudo apt-get install g++ make qmake6 qt6-base-dev qt6-multimedia-dev qt6-svg-dev
     mkdir build-qmake

@@ -5,7 +5,7 @@
   "Branch": "refactor/codebase-audit",
   "BaseCommit": "e56adae714221b3e402a31bda6e91ca7b5bd3b85",
   "Completion": "Documented limitations; no validated safe release configuration",
-  "EvidenceRoot": "C:\\Users\\gkedzior\\AppData\\Local\\Temp\\TuneScape-stage5d-54fe4763",
+  "EvidenceRoot": "%TEMP%\\TuneScape-stage5d-54fe4763",
   "Environment": {
     "avcodec-60": "60.31.102",
     "avformat-60": "60.16.100",

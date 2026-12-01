@@ -9,7 +9,8 @@ Qt offers this module under LGPL v3, GPL v2, or its commercial terms; see the
 actual source files and LICENSES directory:
 https://doc.qt.io/qt-6.12/qtimageformats-index.html#licenses-and-attributions
 
-Qt can build qwebp with bundled libwebp (BSD-3-Clause). Its copyright, conditions
+The Qt 6.12.0 Image Formats SDK SBOM identifies bundled libwebp 1.6.0
+(BSD-3-Clause) for qwebp. Its copyright, conditions
 and disclaimer are included in libwebp-BSD-3-Clause.txt. See also:
 https://doc.qt.io/qt-6.12/qtimageformats-attribution-libwebp.html
 

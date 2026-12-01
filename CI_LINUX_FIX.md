@@ -17,7 +17,7 @@ Nie ograniczono diagnozy do historycznego #11: #12 zawiera już etap 6A i nadal 
 
 ## Błąd, dowody i granice diagnozy
 
-Początkowo adnotacje Linux obu przebiegów zawierały jedynie `Process completed with exit code 2.`. Następnie użytkownik dostarczył fragment kroku Build with qmake #12: `C:\Users\gkedzior\.codex\attachments\01cab135-f4bb-46db-a335-e169fed0a871\Wklejony tekst.txt`. Potwierdza on **Qt 6.4.2, GCC 13.3.0**, generowanie UI/moc oraz zakończenie błędem przy `ResolverService.o`, poprzedzone listą kandydatów `QDebug::operator<<`.
+Początkowo adnotacje Linux obu przebiegów zawierały jedynie `Process completed with exit code 2.`. Następnie użytkownik dostarczył fragment kroku Build with qmake #12. Potwierdza on **Qt 6.4.2, GCC 13.3.0**, generowanie UI/moc oraz zakończenie błędem przy `ResolverService.o`, poprzedzone listą kandydatów `QDebug::operator<<`.
 
 Fragment pomija środkową część wyjścia, w tym pierwszy komunikat `error:`. Nie przypisuje się mu dosłownego komunikatu, którego nie zawiera, ani nie stwierdza, że wyklucza inne równoległe błędy kompilacji.
 
@@ -78,7 +78,7 @@ Zmiany workflow zapewniają kompletne dowody i dwa rzeczywiste buildy. Poprawka 
 
 ## Wyniki lokalne
 
-Dowody zapisano poza repozytorium w `C:\Users\gkedzior\AppData\Local\Temp\TuneScape-ci-linux-20261119`.
+Dowody zapisano poza repozytorium w `%TEMP%\TuneScape-ci-linux-20261119`.
 
 | Kontrola | Rzeczywisty wynik |
 | --- | --- |

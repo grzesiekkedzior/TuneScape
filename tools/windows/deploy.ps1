@@ -4,7 +4,9 @@ param(
     [Parameter(Mandatory)][string]$QtRoot,
     [Parameter(Mandatory)][string]$CompilerBin,
     [Parameter(Mandatory)][string]$Executable,
-    [Parameter(Mandatory)][string]$OutputDirectory
+    [Parameter(Mandatory)][string]$OutputDirectory,
+    [string]$ReleaseMaterials,
+    [switch]$OmitOptionalGraphicsFallbacks
 )
 $ErrorActionPreference='Stop'
 $QtRoot=(Resolve-Path -LiteralPath $QtRoot).Path
@@ -13,6 +15,18 @@ $Executable=(Resolve-Path -LiteralPath $Executable).Path
 $OutputDirectory=[IO.Path]::GetFullPath($OutputDirectory)
 if((Test-Path -LiteralPath $OutputDirectory) -and (Get-ChildItem -LiteralPath $OutputDirectory -Force)) {
     throw 'Deployment requires an empty directory; existing files are preserved'
+}
+$repo=(Resolve-Path "$PSScriptRoot/../..").Path
+if($ReleaseMaterials) {
+    $ReleaseMaterials=(Resolve-Path -LiteralPath $ReleaseMaterials).Path
+    foreach($name in 'CORRESPONDING-SOURCE.md','BUNDLED-COPYRIGHTS.md','APPROVED-DLLS.json') {
+        $item=Get-Item -LiteralPath (Join-Path $ReleaseMaterials $name) -ErrorAction Stop
+        if($item.PSIsContainer -or !$item.Length){throw "Missing reviewed release material: $name"}
+    }
+    $approved=Get-Content -Raw -LiteralPath (Join-Path $ReleaseMaterials 'APPROVED-DLLS.json') | ConvertFrom-Json -AsHashtable
+    if($approved -isnot [System.Collections.IDictionary] -or !$approved.Count) {
+        throw 'APPROVED-DLLS.json must map relative DLL paths (with /) to their reviewed SHA-256 hashes.'
+    }
 }
 if ((& "$QtRoot/bin/qmake.exe" -query QT_VERSION) -ne '6.12.0') { throw 'Expected Qt 6.12.0' }
 if ((& "$QtRoot/bin/qmake.exe" -query QMAKE_XSPEC) -ne 'win32-g++') { throw 'Expected a MinGW Qt SDK' }
@@ -57,10 +71,16 @@ foreach ($name in @('PATH','QT_PLUGIN_PATH','QT_QPA_PLATFORM_PLUGIN_PATH','QT_QP
 }
 try {
 New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
+# The marker remains on any failed or control-only staging.
+$hold=Join-Path $OutputDirectory 'NOT-FOR-PUBLICATION.txt'
+'Control staging only. Do not distribute without checked licensing and source materials.' |
+    Set-Content -LiteralPath $hold -Encoding utf8
 $env:PATH="$QtRoot/bin;$CompilerBin;$env:SystemRoot/System32;$env:SystemRoot"
 Copy-Item -LiteralPath $Executable -Destination $OutputDirectory
 $target=Join-Path $OutputDirectory ([IO.Path]::GetFileName($Executable))
-& "$QtRoot/bin/windeployqt.exe" --release --no-compiler-runtime --no-translations --no-patchqt --include-plugins qwebp --dir $OutputDirectory $target
+$graphicsFlags=@()
+if($OmitOptionalGraphicsFallbacks){$graphicsFlags=@('--no-opengl-sw','--no-system-d3d-compiler')}
+& "$QtRoot/bin/windeployqt.exe" --release --no-compiler-runtime --no-translations --no-patchqt --include-plugins qwebp @graphicsFlags --dir $OutputDirectory $target
 if($LASTEXITCODE){throw 'windeployqt failed'}
 foreach ($runtime in $compilerRuntime) {
     # The SDK's bin directory may contain a runtime from an older compiler.
@@ -90,10 +110,30 @@ foreach ($dependency in $webpImports) {
 }
 Write-Host "WebP imports: $($webpImports -join ', ')"
 $notices = New-Item -ItemType Directory -Path (Join-Path $OutputDirectory 'licenses') -Force
-Copy-Item -LiteralPath "$PSScriptRoot/notices/WebP.txt","$PSScriptRoot/notices/libwebp-BSD-3-Clause.txt" -Destination $notices.FullName
+Copy-Item -LiteralPath "$repo/LICENSE" -Destination (Join-Path $notices.FullName 'GPL-3.0.txt')
+Copy-Item -LiteralPath "$repo/THIRD_PARTY_NOTICES.md" -Destination $OutputDirectory
+foreach($name in 'LGPL-2.1.txt','LGPL-3.0.txt','GCC-Runtime-Exception-3.1.txt','WebP.txt','libwebp-BSD-3-Clause.txt','FFmpeg.txt','Combinear-MIT.txt') {
+    Copy-Item -LiteralPath "$PSScriptRoot/notices/$name" -Destination $notices.FullName
+}
+$sbom = New-Item -ItemType Directory -Path (Join-Path $notices.FullName 'vendor-sbom') -Force
+foreach($module in 'qtbase','qtsvg','qtmultimedia','qtimageformats') {
+    $candidate = "$QtRoot/sbom/$module-6.12.0.cdx.json"
+    if(Test-Path -LiteralPath $candidate -PathType Leaf) {
+        Copy-Item -LiteralPath $candidate -Destination $sbom.FullName
+    } elseif($ReleaseMaterials) {
+        throw "Missing installed SDK SBOM for $module. Confirm component provenance before releasing."
+    } else {
+        Write-Warning "Missing installed SDK SBOM for $module."
+    }
+}
+if($ReleaseMaterials) {
+    foreach($name in 'CORRESPONDING-SOURCE.md','BUNDLED-COPYRIGHTS.md','APPROVED-DLLS.json') {
+        Copy-Item -LiteralPath (Join-Path $ReleaseMaterials $name) -Destination $notices.FullName
+    }
+}
 foreach($required in @('Qt6Core.dll','Qt6Gui.dll','Qt6Widgets.dll','Qt6Network.dll','Qt6Multimedia.dll','Qt6Svg.dll',
                        'platforms/qwindows.dll','multimedia/ffmpegmediaplugin.dll',$webpRelative,
-                       'avcodec-63.dll','avformat-63.dll','avutil-61.dll','swresample-7.dll',
+                       'avcodec-63.dll','avformat-63.dll','avutil-61.dll','swresample-7.dll','swscale-10.dll',
                        'libstdc++-6.dll','libgcc_s_seh-1.dll','libwinpthread-1.dll')) {
     if(!(Test-Path -LiteralPath (Join-Path $OutputDirectory $required))){throw "Missing deployment file: $required"}
 }
@@ -101,13 +141,21 @@ $manifest=foreach($file in Get-ChildItem -LiteralPath $OutputDirectory -Recurse 
     $relative=[IO.Path]::GetRelativePath($OutputDirectory,$file.FullName)
     if($file.Name -match '^Qt6.*\.dll$' -and $file.VersionInfo.FileVersion -ne '6.12.0.0'){throw "Wrong Qt DLL: $relative"}
     if($file.Name -match '^(avcodec-60|avformat-60|avutil-58|swresample-4|swscale-7)\.dll$'){throw "Old FFmpeg: $relative"}
+    if($file.FullName -eq $hold -and $ReleaseMaterials){continue}
+    $hash=(Get-FileHash -LiteralPath $file.FullName).Hash
     if($file.Extension -eq '.dll'){
         $candidates=@((Join-Path "$QtRoot/bin" $file.Name),(Join-Path $CompilerBin $file.Name),(Join-Path "$QtRoot/plugins" $relative))
-        $hash=(Get-FileHash -LiteralPath $file.FullName).Hash
         $matching=@($candidates | Where-Object {(Test-Path -LiteralPath $_) -and (Get-FileHash -LiteralPath $_).Hash -eq $hash})
         if(!$matching.Count){throw "Unverified DLL provenance: $relative"}
+        $id=$relative.Replace('\','/')
+        if($ReleaseMaterials -and (!$approved.Contains($id) -or $approved[$id] -ne $hash)) {
+            throw "DLL hash absent from the reviewed redistribution inventory or changed: $id"
+        }
     }
-    [pscustomobject]@{File=$relative;Bytes=$file.Length;Version=$file.VersionInfo.FileVersion;Sha256=(Get-FileHash -LiteralPath $file.FullName).Hash}
+    [pscustomobject]@{File=$relative;Bytes=$file.Length;Version=$file.VersionInfo.FileVersion;Sha256=$hash}
+}
+if($ReleaseMaterials -and @($manifest | Where-Object File -Like '*.dll').Count -ne $approved.Count) {
+    throw 'Reviewed redistribution inventory contains extra DLL entries.'
 }
 $env:PATH="$env:SystemRoot/System32;$env:SystemRoot"
 Remove-Item Env:QT_PLUGIN_PATH,Env:QT_QPA_PLATFORM_PLUGIN_PATH -ErrorAction SilentlyContinue
@@ -119,6 +167,7 @@ try {
     if ($probe.ExitCode -ne 0) { throw "Staged WebP decoding failed (exit $($probe.ExitCode))." }
 } finally { $probe.Dispose() }
 $manifest | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $OutputDirectory 'deployment-manifest.json') -Encoding utf8
+if($ReleaseMaterials){Remove-Item -LiteralPath $hold}
 } finally {
     foreach ($name in $entryEnvironment.Keys) {
         [Environment]::SetEnvironmentVariable($name, $entryEnvironment[$name], 'Process')

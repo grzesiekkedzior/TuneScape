@@ -35,6 +35,24 @@ Thumbs.db
 /.qmake.cache
 /.qmake.stash
 build/
+/build-*/
+/dist/
+/staging/
+/CMakeFiles/
+/CMakeCache.txt
+/CMakeUserPresets.json
+/CTestTestfile.cmake
+/DartConfiguration.tcl
+/cmake_install.cmake
+/install_manifest.txt
+/Testing/
+/build.ninja
+/.ninja_deps
+/.ninja_log
+/.qtcreator/
+/screenshots-local/
+*.dmp
+*.stackdump
 
 # qtcreator generated files
 *.pro.user*
@@ -77,6 +95,11 @@ CMakeLists.txt.user*
 desktop.ini
 
 STAGE*.md
+/application.properties
+/radiobrowser.txt
+/album-choices.json
+/recordings/
+*.log
 musicbrainz.log
 musicbrainz.log.[12]
 musicbrainz-log.lock

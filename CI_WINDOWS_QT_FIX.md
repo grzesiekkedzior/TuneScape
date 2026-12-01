@@ -89,7 +89,7 @@ Wyniki są rzeczywiste; dry-run nie pobiera/nie rozpakowuje pakietów Qt:
 
 Środowisko prób utworzono w katalogu tymczasowym. Przy instalowaniu źródłowego aqt w embeddable Python potrzebne było lokalne doinstalowanie narzędzi setuptools/wheel/setuptools-scm oraz `--no-build-isolation` (ograniczenie tego tymczasowego interpretera). Tych obejść nie przenoszono do workflow korzystającego z normalnego actions/setup-python. Pełną instalację zależności akcji na świeżym runnerze nadal trzeba potwierdzić.
 
-Dowody: `C:\Users\gkedzior\AppData\Local\Temp\TuneScape-windows-ci13`. Kluczowe pliki: `jobs.json`, `annotations.json`, `action-run13.yml`, `qt6120-mingw.xml`, `mingw1510.xml`, `qt-dry-run.log`, `aqt-metadata-debug.log`, `qt-final-dry-run.log`, `tool-final-dry-run.log`, `list-arch-upstream.log`, `list-modules-upstream.log`, `aqt-upstream-install-retry.log`, `py7zr-install.log`, `actionlint-final.txt`. Log aqt wygenerowany podczas pierwszej próby w repozytorium przeniesiono do tego katalogu, zachowując dowód. Nie zmieniono instalacji C:\Qt ani globalnego Pythona.
+Dowody zapisano w `%TEMP%\TuneScape-windows-ci13`. Kluczowe pliki: `jobs.json`, `annotations.json`, `action-run13.yml`, `qt6120-mingw.xml`, `mingw1510.xml`, `qt-dry-run.log`, `aqt-metadata-debug.log`, `qt-final-dry-run.log`, `tool-final-dry-run.log`, `list-arch-upstream.log`, `list-modules-upstream.log`, `aqt-upstream-install-retry.log`, `py7zr-install.log`, `actionlint-final.txt`. Log aqt wygenerowany podczas pierwszej próby w repozytorium przeniesiono do tego katalogu, zachowując dowód. Nie zmieniono instalacji C:\Qt ani globalnego Pythona.
 
 ## Co wymaga GitHub Actions
 
