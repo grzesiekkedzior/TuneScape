@@ -20,8 +20,8 @@ class QScreen;
 
 struct Notifications
 {
-    const QString NO = "OFF";
-    const QString YES = "ON";
+    const QString NO = "Turn on notifications";
+    const QString YES = "Turn off notifications";
 };
 
 class TrayIcon : public QWidget

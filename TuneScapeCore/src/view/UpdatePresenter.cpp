@@ -17,7 +17,7 @@ UpdatePresenter::UpdatePresenter(QMainWindow &window, QMenu &menu, UpdateChecker
     : QObject(&window), m_window(window), m_checker(checker)
 {
     menu.addSeparator();
-    auto *check = menu.addAction(label("Check for updates..."));
+    auto *check = menu.addAction(label("Check for updates…"));
     check->setObjectName("checkForUpdates");
     auto *automatic = menu.addAction(label("Automatically check for updates"));
     automatic->setObjectName("automaticUpdateChecks");

@@ -79,8 +79,8 @@
           <property name="spacing"><number>5</number></property>
           <item><widget class="QToolButton" name="themeButton"><property name="toolTip"><string>Change theme</string></property></widget></item>
           <item><widget class="QPushButton" name="infoApp"><property name="toolTip"><string>About TuneScape</string></property></widget></item>
-          <item><widget class="QPushButton" name="minplr"><property name="toolTip"><string>Open mini-player</string></property></widget></item>
-          <item><widget class="QPushButton" name="tryIcon"><property name="toolTip"><string>Hide to tray</string></property></widget></item>
+          <item><widget class="QPushButton" name="minplr"><property name="toolTip"><string>Open MiniPlayer</string></property></widget></item>
+          <item><widget class="QPushButton" name="tryIcon"><property name="toolTip"><string>Hide to system tray</string></property></widget></item>
           <item><spacer name="sidebarActionStretch"><property name="orientation"><enum>Qt::Horizontal</enum></property></spacer></item>
          </layout></item>
         </layout>
@@ -101,7 +101,7 @@
            <property name="placeholderText"><string>Search for stations…</string></property>
            <property name="clearButtonEnabled"><bool>true</bool></property>
           </widget></item>
-          <item><widget class="QToolButton" name="menuButton"><property name="toolTip"><string>Import or export playlists</string></property></widget></item>
+          <item><widget class="QToolButton" name="menuButton"><property name="toolTip"><string>Open menu</string></property></widget></item>
           <item><widget class="QToolButton" name="showNowPlaying"><property name="toolTip"><string>Show Now Playing</string></property></widget></item>
          </layout></item>
          <item><widget class="QTabWidget" name="tabRadioListWidget">

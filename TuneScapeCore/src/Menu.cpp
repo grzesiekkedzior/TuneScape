@@ -11,14 +11,14 @@ Menu::Menu(Ui::MainWindow *ui, RadioList *radioList, FavoriteManager *favoriteMa
     , radioList(radioList)
     , favoriteManager(favoriteManager)
 {
-    mainMenu = new QMenu("Menu");
-    importPls = new QAction("import pls");
+    mainMenu = new QMenu(tr("Menu"));
+    importPls = new QAction(tr("Import Favorites…"));
     importPls->setIcon(Theme::menuIcon(":/images/img/download-20-32.png"));
-    exportPls = new QMenu("export pls");
+    exportPls = new QMenu(tr("Export Favorites"));
     exportPls->setIcon(Theme::menuIcon(":/images/img/upload-20-32.png"));
 
-    exportRadioBrowser = new QAction("Radio-Browser");
-    exportRadioBrowserM3U = new QAction("Radio_Browser-M3U");
+    exportRadioBrowser = new QAction(tr("TuneScape playlist (.txt)…"));
+    exportRadioBrowserM3U = new QAction(tr("M3U playlist (.m3u)…"));
     exportRadioBrowser->setIcon(Theme::menuIcon(":/images/img/playlist-27-32.png"));
     exportRadioBrowserM3U->setIcon(Theme::menuIcon(":/images/img/playlist-27-32.png"));
 

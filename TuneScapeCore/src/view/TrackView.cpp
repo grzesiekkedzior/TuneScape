@@ -32,7 +32,7 @@ TrackView::TrackView(Ui::MainWindow *ui, QObject *parent, IconLoader *images)
     m_description->setTextInteractionFlags(Qt::TextSelectableByMouse);
     ui->trackLayout->setAlignment(Qt::AlignTop);
     m_links->setOpenExternalLinks(true);
-    m_chooseAlbum=new QPushButton(tr("Wybierz album\xe2\x80\xa6"),ui->musicTab);
+    m_chooseAlbum=new QPushButton(tr("Select album…"),ui->musicTab);
     m_chooseAlbum->setObjectName("chooseAlbumButton");m_chooseAlbum->setMaximumWidth(220);
     ui->trackLayout->insertWidget(ui->trackLayout->indexOf(ui->description), m_chooseAlbum, 0, Qt::AlignLeft);
     connect(m_chooseAlbum,&QPushButton::clicked,this,&TrackView::openAlbumSelection);
@@ -75,7 +75,7 @@ void TrackView::setTrack(const music_data::Track &track)
     if (!track.isValid()) { clear(); return; }
     if (!m_cover || !m_title || !m_artist || !m_album || !m_year || !m_links || !m_description) return;
     m_track = track;
-    if(m_chooseAlbum)m_chooseAlbum->setText(track.savedAlbumChoice&&track.albumCandidates.isEmpty()?tr("Reset album choice\xe2\x80\xa6"):tr("Wybierz album\xe2\x80\xa6"));
+    if(m_chooseAlbum)m_chooseAlbum->setText(track.savedAlbumChoice&&track.albumCandidates.isEmpty()?tr("Reset album choice…"):tr("Select album…"));
     if(m_chooseAlbum)m_chooseAlbum->setVisible(m_resolver && (track.savedAlbumChoice
         || (track.albumOrigin==music_data::Track::AlbumOrigin::None&&!track.albumCandidates.isEmpty())
         || (track.albumMatch==music_data::Track::AlbumMatch::Representative&&track.albumCandidates.size()>1)));
@@ -94,7 +94,7 @@ void TrackView::setTrack(const music_data::Track &track)
     m_coverImage = {};
     m_imageMessage.clear();
     if (!m_images || track.coverUrl.isEmpty()) { renderDescription(); return; }
-    m_imageMessage = tr("Loading cover image...");
+    m_imageMessage = tr("Loading cover image…");
     renderDescription();
     const auto generation = m_generation;
     const quint64 trackId = m_resolver ? m_resolver->token() : 0;
@@ -197,7 +197,7 @@ void TrackView::renderDescription()
         status = m_stationActive ? tr("Waiting for track information from the stream.")
                                  : tr("Start playback to see current track information.");
     else switch (m_track.metadataState) {
-    case music_data::Track::MetadataState::Searching: status = tr("Looking up track information..."); break;
+    case music_data::Track::MetadataState::Searching: status = tr("Looking up track information…"); break;
     case music_data::Track::MetadataState::Matched:
         status = m_track.recordingId.isEmpty() ? tr("Artist and track matched; the exact recording version is unknown.")
                                                : tr("Recording identified by MusicBrainz.");
@@ -215,7 +215,7 @@ void TrackView::renderDescription()
     QString cover;
     switch (m_track.coverState) {
     case music_data::Track::CoverState::None: break;
-    case music_data::Track::CoverState::Pending: cover = tr("Looking for cover artwork..."); break;
+    case music_data::Track::CoverState::Pending: cover = tr("Looking for cover artwork…"); break;
     case music_data::Track::CoverState::Available: break;
     case music_data::Track::CoverState::NoRelease: cover = tr("No album or release information is available."); break;
     case music_data::Track::CoverState::AmbiguousRelease: cover = tr("Several releases are possible. No album or edition has been selected."); break;

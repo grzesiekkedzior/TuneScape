@@ -26,11 +26,11 @@ private:
     QStandardItem *newRadios;
     QStandardItem *favorite;
 
-    const QString LIBRARY = "Radio-Browser";
+    const QString LIBRARY = "Radio Browser";
     const QString POPULAR = "Popular";
     const QString TOP = "Top";
     const QString NEW = "New";
-    const QString FAVORITE = "Favorite";
+    const QString FAVORITE = "Favorites";
     const QString DISCOVER = "Discover";
 
     void setNotEditableTree();

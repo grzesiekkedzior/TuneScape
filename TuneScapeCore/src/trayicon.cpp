@@ -87,7 +87,7 @@ TrayIcon::TrayIcon(Ui::MainWindow *ui, QMainWindow &mainWindow, std::function<bo
     turnOnOffNotification = trayMenu->addAction(Theme::menuIcon(":/images/img/notification-64.png"),
                                                 notificationActionText);
 
-    keepNowPlayingVisibleAction = trayMenu->addAction(tr("Keep now playing visible"));
+    keepNowPlayingVisibleAction = trayMenu->addAction(tr("Keep Now Playing visible"));
     keepNowPlayingVisibleAction->setCheckable(true);
 
     connect(keepNowPlayingVisibleAction, &QAction::toggled, this, &TrayIcon::setNowPlayingPinned);

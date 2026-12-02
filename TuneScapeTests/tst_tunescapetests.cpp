@@ -4810,6 +4810,8 @@ void TuneScapeTests::testUpdatePresentation()
     auto *manual = menu.findChild<QAction *>("checkForUpdates");
     auto *automatic = menu.findChild<QAction *>("automaticUpdateChecks");
     QVERIFY(manual && automatic && automatic->isChecked());
+    QCOMPARE(manual->text(), QStringLiteral("Check for updates…"));
+    QCOMPARE(menu.actions().constFirst()->text(), QStringLiteral("Import Favorites…"));
     QSignalSpy done(&checker, &UpdateChecker::completed);
     window.show();
     const auto station = playbackStation("Active fixture", server.url("/audio"));
@@ -5450,7 +5452,7 @@ void TuneScapeTests::testStationMenuAppearance()
             menu->close();
         });
         list.showStationMenu(ui.tableView, point);
-        QCOMPARE(labels, (QStringList{"Play", "Add to favorites", "Details", "Open homepage"}));
+        QCOMPARE(labels, (QStringList{"Play", "Add to favorites", "Station details", "Open homepage"}));
         QCOMPARE(separators, 1);
         QVERIFY(iconContrast);
         QVERIFY(homepageDisabled);
@@ -6380,7 +6382,7 @@ void TuneScapeTests::testAlbumChoiceWorkflow()
         QVERIFY(dialog->findChild<QLabel *>("albumSelectionStatus")->text().contains("Loading"));
         QVERIFY(!dialog->findChild<QPushButton *>("selectAlbum")->isEnabled());
         auto empty=latest;empty.candidatesLoading=false;dialog->updateCandidates(empty);
-        QVERIFY(dialog->findChild<QLabel *>("albumSelectionStatus")->text().contains("No credible"));dialog->reject();
+        QCOMPARE(dialog->findChild<QLabel *>("albumSelectionStatus")->text(), QStringLiteral("No matching albums found."));dialog->reject();
     }else if(scenario=="404"||scenario=="429"||scenario=="503"){
         QTRY_COMPARE(latest.metadataState,M::RequestError);QVERIFY(latest.albumCandidates.isEmpty());QVERIFY(action->isHidden());
     }else{
@@ -6403,6 +6405,7 @@ void TuneScapeTests::testAlbumChoiceWorkflow()
             action->click();auto *dialog=visibleDialog();QVERIFY(dialog);QCOMPARE(dialog->findChild<QTableWidget *>("albumCandidates")->rowCount(),12);dialog->reject();
         }else{
             QCOMPARE(latest.albumCandidates.size(),2);QVERIFY(action->isVisible());const auto original=ui.cover->pixmap().toImage();
+            QCOMPARE(action->text(), QStringLiteral("Select album…"));
             const auto trackToken=resolver->token();action->click();
             QPointer<AlbumSelectionDialog> dialog=visibleDialog();QVERIFY(dialog);QVERIFY(dialog->isVisible());
             auto *table=dialog->findChild<QTableWidget *>("albumCandidates");QVERIFY(table);QCOMPARE(table->rowCount(),2);
@@ -6653,6 +6656,7 @@ void TuneScapeTests::testAlbumTableSelection()
     resolver->resolveTrack("Artist - Song");QTRY_COMPARE(latest.albumCandidates.size(),2);QTRY_VERIFY(!latest.candidatesLoading);
     for(auto &candidate:latest.albumCandidates)candidate.version=version;
     IconLoader images;QPointer<AlbumSelectionDialog> dialog=new AlbumSelectionDialog(resolver.get(),&images,latest);dialog->open();
+    QCOMPARE(dialog->windowTitle(), QStringLiteral("Select album"));
     auto *table=dialog->findChild<QTableWidget *>("albumCandidates");QVERIFY(table);QTest::qWait(40);
     const auto click=table->visualItemRect(table->item(1,5)).center();QTest::mouseClick(table->viewport(),Qt::LeftButton,Qt::NoModifier,click);
     QCOMPARE(table->currentRow(),1);QCOMPARE(table->selectedItems().size(),6);

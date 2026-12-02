@@ -31,7 +31,7 @@
        <item>
         <widget class="QRadioButton" name="stayTop">
          <property name="text">
-          <string>STAY ON TOP</string>
+          <string>Stay on top</string>
          </property>
         </widget>
        </item>

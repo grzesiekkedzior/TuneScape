@@ -255,7 +255,7 @@ void RadioList::showCatalogResult(RadioBrowserApi::RequestId id, const RadioBrow
         ui->statusbar->showMessage(tr("Radio Browser returned no results."), 5000);
         return;
     case Status::Cancelled:
-        ui->statusbar->showMessage(tr("Radio Browser request cancelled."), 5000);
+        ui->statusbar->showMessage(tr("Radio Browser request canceled."), 5000);
         return;
     case Status::NetworkError:
     case Status::InvalidResponse:
@@ -385,7 +385,7 @@ void RadioList::onTreeViewItemClicked(const QModelIndex &index)
         switchToPlaylist(Stations::POPULAR);
     else if (name == "New")
         switchToPlaylist(Stations::NEW);
-    else if (name == "Favorite")
+    else if (name == "Favorites")
         switchToPlaylist(Stations::FAVORITE);
 }
 
@@ -654,7 +654,7 @@ void RadioList::updateRecordButton(StreamRecorder::State state)
     ui->record->setEnabled(state != State::Stopping);
 
     if (state == State::Starting) {
-        ui->recordLabel->setText(tr("Connecting for recording…"));
+        ui->recordLabel->setText(tr("Connecting to record…"));
         ui->recordLabel->setToolTip({});
     }
 }
@@ -860,7 +860,7 @@ void RadioList::showStationMenu(QTableView *view, const QPoint &position)
                                              favorite ? tr("Remove from favorites") : tr("Add to favorites"));
 
     menu.addSeparator();
-    QAction *detailsAction = menu.addAction(detailsIcon, tr("Details"));
+    QAction *detailsAction = menu.addAction(detailsIcon, tr("Station details"));
     QAction *openHomepageAction = menu.addAction(homepageIcon, tr("Open homepage"));
     openHomepageAction->setEnabled(!station.homepage.isEmpty());
 

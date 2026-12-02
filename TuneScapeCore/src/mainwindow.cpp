@@ -364,7 +364,7 @@ Ui::MainWindow *MainWindow::getUi() const
 void MainWindow::infoDialogApp()
 {
     licenseDialog = new QDialog(this);
-    licenseDialog->setWindowTitle("About");
+    licenseDialog->setWindowTitle(tr("About TuneScape"));
 
     scrollArea = new QScrollArea(licenseDialog);
     scrollArea->setWidgetResizable(true);
@@ -383,7 +383,7 @@ void MainWindow::infoDialogApp()
         "This is a free and open-source online radio player based on the "
         "<a href=\"https://www.radio-browser.info\">Radio Browser service</a>."
         "<br><br>"
-        "This is the beta version. If you want to help develop this app, visit "
+        "To contribute, visit "
         "<a href=\"https://github.com/grzesiekkedzior/TuneScape\"><u>TuneScape</u></a> "
         "or send me an email at <b>grzesiekkedzior@gmail.com</b>."
         "<br><br>"

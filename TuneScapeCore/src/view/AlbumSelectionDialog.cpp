@@ -34,7 +34,7 @@ public:
 AlbumSelectionDialog::AlbumSelectionDialog(music_data::ResolverService *resolver,IconLoader *images,const music_data::Track &track,QWidget *parent)
     : QDialog(parent),m_resolver(resolver),m_images(images),m_token(resolver->token())
 {
-    setObjectName("albumSelectionDialog");setWindowTitle(tr("Wybierz album"));setAttribute(Qt::WA_DeleteOnClose);
+    setObjectName("albumSelectionDialog");setWindowTitle(tr("Select album"));setAttribute(Qt::WA_DeleteOnClose);
     resize(720,360);setMinimumSize(420,240);
     auto *layout=new QVBoxLayout(this);
     auto *hint=new QLabel(tr("Choose an album associated with the matching recordings. This does not identify the broadcast edition."),this);
@@ -80,7 +80,7 @@ void AlbumSelectionDialog::updateCandidates(const music_data::Track &track)
 {
     m_auto->setEnabled(track.savedAlbumChoice);
     if(m_initialized&&m_candidates==track.albumCandidates){
-        if(!m_busy&&!m_imageRequest)m_status->setText(track.candidatesLoading?tr("Loading compatible albums..."):m_candidates.isEmpty()?tr("No credible album candidates."):tr("Choose an album or return to automatic matching."));
+        if(!m_busy&&!m_imageRequest)m_status->setText(track.candidatesLoading?tr("Loading matching albums…"):m_candidates.isEmpty()?tr("No matching albums found."):tr("Choose an album or return to automatic matching."));
         return;
     }
     m_initialized=true;
@@ -101,7 +101,7 @@ void AlbumSelectionDialog::updateCandidates(const music_data::Track &track)
     if(!m_candidates.isEmpty()&&restore>=0)m_table->setCurrentCell(restore,0);
     else{m_table->setCurrentCell(-1,-1);m_table->clearSelection();}
     m_table->blockSignals(false);m_select->setEnabled(!currentId().isEmpty());
-    m_status->setText(track.candidatesLoading?tr("Loading compatible albums..."):m_candidates.isEmpty()?tr("No credible album candidates."):tr("Select a row to load its artwork. No edition is selected automatically."));
+    m_status->setText(track.candidatesLoading?tr("Loading matching albums…"):m_candidates.isEmpty()?tr("No matching albums found."):tr("Select a row to load its artwork. No edition is selected automatically."));
     if(restore<0&&!m_candidates.isEmpty())m_status->setText(tr("The candidate list changed. Select an album again."));
     preview();
 }
@@ -115,7 +115,7 @@ void AlbumSelectionDialog::preview()
     m_imageRequest=0;
     if(id.isEmpty()||m_busy||m_icons.contains(id))return;
     m_previewId=id;
-    m_busy=true;m_status->setText(tr("Loading artwork for the selected album..."));
+    m_busy=true;m_status->setText(tr("Loading artwork for the selected album…"));
     m_resolver->previewAlbum(id,m_token,this,[this,id](QUrl url,QString error){
         m_busy=false;if(!isVisible())return;
         if(currentId()!=id){preview();return;}
@@ -125,7 +125,7 @@ void AlbumSelectionDialog::preview()
             m_imageRequest=0;
             if(image.isNull()){m_status->setText(tr("The cover image could not be downloaded or decoded."));return;}
             m_icons[id]=QIcon(image);m_table->item(m_table->currentRow(),0)->setIcon(m_icons[id]);
-            m_table->item(m_table->currentRow(),5)->setText(tr("Available"));m_status->setText(tr("Artwork loaded. Choose Select album to apply."));
+            m_table->item(m_table->currentRow(),5)->setText(tr("Available"));m_status->setText(tr("Artwork loaded. Click “Select album” to confirm."));
         });
     });
 }
