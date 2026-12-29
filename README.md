@@ -2,7 +2,14 @@
 
 TuneScape is a free, open-source internet radio player built with C++17 and native Qt Widgets. It lets you discover stations, listen live, keep a personal Favorites library and record streams. Windows is the reference platform for the 7.0.0 source tree.
 
-[Downloads](https://sourceforge.net/projects/tunescape/files/) · [GitHub Releases](https://github.com/grzesiekkedzior/TuneScape/releases) · [Project website](https://grzesiekkedzior.github.io/TuneScape-site/) · [Report an issue](https://github.com/grzesiekkedzior/TuneScape/issues)
+[Downloads](https://sourceforge.net/projects/tunescape/files/) · [GitHub Releases](https://github.com/grzesiekkedzior/TuneScape/releases) · [Project website](https://grzesiekkedzior.github.io/TuneScape-site/) · [Report an issue](https://github.com/grzesiekkedzior/TuneScape/issues)   
+> [!NOTE]
+> **TuneScape is now available for Android!**
+>
+> Android 7.0 and later.
+>
+> [Download for Android](https://sourceforge.net/projects/tunescape/files/Android/)
+> | [GitHub Repository](https://github.com/grzesiekkedzior/TuneScape-Android)
 
 ![TuneScape 7.0.0 in the Obsidian theme, playing a station with Quick Tags, live metadata and album artwork visible](docs/images/tunescape-7-obsidian.png)
 
